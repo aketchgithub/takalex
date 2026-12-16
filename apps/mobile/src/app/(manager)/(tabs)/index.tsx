@@ -9,6 +9,7 @@ import { listPendingDeliveries, type ManagerDelivery } from "@/lib/review/api";
 import { pendingLines, sitesLine, waitingLabel } from "@/lib/review/managerView";
 import { collectorLabel } from "@/lib/review/model";
 import { useManagerSites } from "@/lib/review/useManagerSites";
+import { useSafeNavigate } from "@/lib/useSafeNavigate";
 import { useAuthStore } from "@/stores/authStore";
 
 type ListState =
@@ -18,6 +19,7 @@ type ListState =
 
 export default function PendingDeliveriesScreen() {
   const router = useRouter();
+  const safeNavigate = useSafeNavigate();
   const profile = useAuthStore((state) => state.profile);
   const [version, setVersion] = useState(0);
   const sites = useManagerSites(version);
@@ -87,7 +89,7 @@ export default function PendingDeliveriesScreen() {
               accessibilityHint="Opens the delivery to review it"
               badge={{ label: "Pending review", tone: "amber" }}
               detail={pendingLines(delivery, now)}
-              onPress={() => router.push({ pathname: "/(manager)/delivery/[id]", params: { id: delivery.id } })}
+              onPress={() => safeNavigate(() => router.push({ pathname: "/(manager)/delivery/[id]", params: { id: delivery.id } }))}
               title={collectorLabel(delivery.collectorName)}
             />
           ))}

@@ -21,6 +21,7 @@ import { listMyDeliveries } from "@/lib/deliveries";
 import { subscribeOutbox, syncNow } from "@/lib/outbox";
 import { deliveries, syncNowOutcome, type Notice, type ServerDelivery } from "@/lib/outbox/presentation";
 import { useWaitingDeliveries } from "@/lib/outbox/useWaitingDeliveries";
+import { useSafeNavigate } from "@/lib/useSafeNavigate";
 import { useAuthStore } from "@/stores/authStore";
 import { radius, type, type Palette } from "@/theme/tokens";
 import { useFontSize } from "@/theme/useFontSize";
@@ -36,6 +37,7 @@ export default function CollectorHome() {
   const ui = useUiStyles();
   const styles = useThemedStyles(makeStyles);
   const router = useRouter();
+  const safeNavigate = useSafeNavigate();
   const fs = useFontSize();
   const profile = useAuthStore((state) => state.profile);
   const waiting = useWaitingDeliveries();
@@ -125,7 +127,7 @@ export default function CollectorHome() {
         accessibilityHint="Opens the Record tab"
         accessibilityLabel="Record a delivery"
         accessibilityRole="button"
-        onPress={() => router.push("/(collector)/log")}
+        onPress={() => safeNavigate(() => router.push("/(collector)/log"))}
         style={({ pressed }) => [styles.record, pressed ? styles.recordPressed : null]}
       >
         <View style={styles.recordIcon}>

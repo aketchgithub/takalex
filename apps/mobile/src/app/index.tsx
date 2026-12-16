@@ -2,6 +2,7 @@ import { Redirect, router } from "expo-router";
 
 import { Landing } from "@/components/Landing";
 import { Message, PrimaryButton, Screen } from "@/components/Ui";
+import { useSafeNavigate } from "@/lib/useSafeNavigate";
 import { useAuthStore } from "@/stores/authStore";
 
 function LoadingScreen() {
@@ -18,6 +19,7 @@ export default function IndexRoute() {
   const profile = useAuthStore((state) => state.profile);
   const authError = useAuthStore((state) => state.authError);
   const signOut = useAuthStore((state) => state.signOut);
+  const safeNavigate = useSafeNavigate();
 
   if (isLoading) {
     return <LoadingScreen />;
@@ -52,9 +54,9 @@ export default function IndexRoute() {
 
   return (
     <Landing
-      onInvitationCode={() => router.push("/(auth)/activate")}
-      onRequestAccess={() => router.push("/request-access" as any)}
-      onSignIn={() => router.push("/(auth)/login" as any)}
+      onInvitationCode={() => safeNavigate(() => router.push("/(auth)/activate"))}
+      onRequestAccess={() => safeNavigate(() => router.push("/request-access" as any))}
+      onSignIn={() => safeNavigate(() => router.push("/(auth)/login" as any))}
     />
   );
 }
