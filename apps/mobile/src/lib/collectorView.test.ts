@@ -10,6 +10,7 @@ import {
   friendlyDateTime,
   greeting,
   recentDeliveries,
+  reviewerLine,
 } from "./collectorView.ts";
 import type { ServerDelivery } from "./outbox/presentation.ts";
 
@@ -74,16 +75,27 @@ describe("delivery wording", () => {
     assert.equal(deliveryPillLabel("rejected"), "Rejected");
   });
   it("adds the verified weight or the rejection reason", () => {
-    assert.equal(deliveryDetail(delivery(), now), "Today, 09:14");
-    assert.equal(
-      deliveryDetail(delivery({ status: "approved", verifiedWeightKg: 11.4 }), now),
+    assert.deepEqual(deliveryDetail(delivery(), now), ["Today, 09:14"]);
+    assert.deepEqual(deliveryDetail(delivery({ status: "approved", verifiedWeightKg: 11.4 }), now), [
       "Today, 09:14 · verified 11.40 kg",
-    );
-    assert.equal(
-      deliveryDetail(delivery({ status: "rejected", rejectionReason: " wet and dirty " }), now),
+    ]);
+    assert.deepEqual(deliveryDetail(delivery({ status: "rejected", rejectionReason: " wet and dirty " }), now), [
       "Today, 09:14 · wet and dirty",
+    ]);
+    assert.deepEqual(deliveryDetail(delivery({ status: "rejected", rejectionReason: " " }), now), ["Today, 09:14"]);
+  });
+  it("says who approved or rejected it", () => {
+    assert.deepEqual(
+      deliveryDetail(delivery({ status: "approved", verifiedWeightKg: 11.4, reviewerName: "Evans Otieno" }), now),
+      ["Today, 09:14 · verified 11.40 kg", "Approved by Evans Otieno"],
     );
-    assert.equal(deliveryDetail(delivery({ status: "rejected", rejectionReason: " " }), now), "Today, 09:14");
+    assert.deepEqual(
+      deliveryDetail(delivery({ status: "rejected", rejectionReason: "wet", reviewerName: " Evans " }), now),
+      ["Today, 09:14 · wet", "Rejected by Evans"],
+    );
+    assert.equal(reviewerLine(delivery({ reviewerName: "Evans" })), null);
+    assert.equal(reviewerLine(delivery({ status: "approved", reviewerName: null })), null);
+    assert.equal(reviewerLine(delivery({ status: "approved", reviewerName: "  " })), null);
   });
   it("keeps the newest three for Home", () => {
     const list = ["a", "b", "c", "d"].map((id) => delivery({ id }));

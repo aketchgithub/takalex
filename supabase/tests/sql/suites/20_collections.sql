@@ -359,7 +359,9 @@ DECLARE v_id UUID; u TEXT;
 BEGIN
   v_id := t.submit(t.id('c1'), 'col_c', t.site(1), 'MIXED', 7);
   PERFORM t.add_evidence(v_id);
-  FOREACH u IN ARRAY ARRAY['m2', 'c1', 'r1', 'm_off', 'c2'] LOOP
+  -- m2 (a manager at another site) may review since migration 013: Chemolex
+  -- staff confirm deliveries from every group (suite 99).
+  FOREACH u IN ARRAY ARRAY['c1', 'r1', 'm_off', 'c2'] LOOP
     BEGIN
       PERFORM t.review_as(t.id(u), v_id, true, '[{"material_code": "PET", "weight_kg": 7}]', NULL);
       RAISE EXCEPTION '% could review', u;
@@ -379,7 +381,7 @@ BEGIN
   ASSERT (SELECT status FROM public.collection_logs WHERE id = v_id) = 'pending';
   ASSERT (SELECT count(*) FROM public.collection_events WHERE collection_id = v_id) = 1;
   ASSERT t.item_count(v_id) = 0;
-  PERFORM t.pass('other-site manager, own collector, recycler, inactive manager and anon cannot review');
+  PERFORM t.pass('own collector, other collector, recycler, inactive manager and anon cannot review');
 END $$;
 
 -- 12 (existing behaviour, unchanged: can_review_site includes active admins)
@@ -473,12 +475,14 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.collection_events WHERE collection_id = t.id('col_a')),
     'c2 sees c1 events';
 
+  -- since migration 013 an active site manager reads every site's collections
   PERFORM t.as_user(t.id('m1'));
-  ASSERT NOT EXISTS (SELECT 1 FROM public.collection_logs WHERE site_id <> t.site(1)), 'm1 other site';
+  SELECT count(*) INTO n FROM public.collection_logs;
+  ASSERT n = v_total, 'm1 sees ' || n || ' of ' || v_total;
   ASSERT EXISTS (SELECT 1 FROM public.collection_logs WHERE status = 'pending');
 
   PERFORM t.as_user(t.id('m2'));
-  ASSERT NOT EXISTS (SELECT 1 FROM public.collection_logs WHERE site_id = t.site(1)), 'm2 sees site 1';
+  ASSERT EXISTS (SELECT 1 FROM public.collection_logs WHERE site_id = t.site(1)), 'm2 cannot see site 1';
 
   -- recyclers read no individual collection, even an approved one at their site
   PERFORM t.as_user(t.id('r1'));
@@ -496,7 +500,7 @@ BEGIN
   PERFORM t.as_user(t.id('admin'));
   SELECT count(*) INTO n FROM public.collection_logs;
   ASSERT n = v_total, 'admin sees ' || n || ' of ' || v_total;
-  PERFORM t.pass('RLS reads: own rows; managers by site; recyclers none; admin all');
+  PERFORM t.pass('RLS reads: own rows; active managers and admins all; recyclers and inactive managers none');
 END $$;
 
 -- 17 (the exact path, object and active-collector rules are test 37)
@@ -1053,7 +1057,8 @@ DO $$
 DECLARE n BIGINT; u TEXT;
 BEGIN
   -- col_a: c1's approved collection at site 1, 2 lines
-  FOREACH u IN ARRAY ARRAY['c1', 'm1', 'admin'] LOOP
+  -- m2 manages another site but, since migration 013, reviews every group
+  FOREACH u IN ARRAY ARRAY['c1', 'm1', 'm2', 'admin'] LOOP
     PERFORM t.as_user(t.id(u));
     SELECT count(*) INTO n FROM public.collection_verified_items WHERE collection_id = t.id('col_a');
     ASSERT n = 2, u || ' sees ' || n || ' lines of col_a';
@@ -1064,12 +1069,12 @@ BEGIN
     'recycler r1 reads col_a';
   SELECT count(*) INTO n FROM public.collection_verified_items;
   ASSERT n = 0, 'recycler r1 sees ' || n || ' lines';
-  FOREACH u IN ARRAY ARRAY['c2', 'm2', 'r2', 'm_off'] LOOP
+  FOREACH u IN ARRAY ARRAY['c2', 'r2', 'm_off'] LOOP
     PERFORM t.as_user(t.id(u));
     SELECT count(*) INTO n FROM public.collection_verified_items WHERE collection_id = t.id('col_a');
     ASSERT n = 0, u || ' sees ' || n || ' lines of col_a';
   END LOOP;
-  -- c1 sees only its own collections' lines; m1 only site 1
+  -- c1 sees only its own collections' lines
   PERFORM t.as_user(t.id('c1'));
   ASSERT NOT EXISTS (SELECT 1 FROM public.collection_verified_items vi
                      JOIN public.collection_logs c ON c.id = vi.collection_id
@@ -1083,7 +1088,7 @@ BEGIN
     PERFORM 1 FROM public.collection_verified_items;
     RAISE EXCEPTION 'anon read verified lines';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-  PERFORM t.pass('verified lines visible to the owning collector, site managers and admins only; recyclers, other sites, inactive users and anon see none');
+  PERFORM t.pass('verified lines visible to the owning collector, active site managers and admins only; recyclers, other collectors, inactive users and anon see none');
 END $$;
 
 -- ============================================================ S1b: recycler denial, evidence insert
@@ -1122,8 +1127,9 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.collection_evidence WHERE collection_id = t.id('col_a'));
   PERFORM t.become('postgres');
 
-  -- the same rows are still visible to the owner, the site manager and admin
-  FOREACH u IN ARRAY ARRAY['c1', 'm1', 'admin'] LOOP
+  -- the same rows are still visible to the owner, active site managers (any
+  -- site since migration 013) and admin
+  FOREACH u IN ARRAY ARRAY['c1', 'm1', 'm2', 'admin'] LOOP
     PERFORM t.as_user(t.id(u));
     ASSERT EXISTS (SELECT 1 FROM public.collection_events WHERE collection_id = t.id('col_a')),
       u || ' cannot read col_a events';
@@ -1131,8 +1137,8 @@ BEGIN
       u || ' cannot read col_a evidence';
     PERFORM t.become('postgres');
   END LOOP;
-  -- and not to another site's manager or collector
-  FOREACH u IN ARRAY ARRAY['m2', 'c2', 'm_off'] LOOP
+  -- and not to another collector or an inactive manager
+  FOREACH u IN ARRAY ARRAY['c2', 'm_off'] LOOP
     PERFORM t.as_user(t.id(u));
     ASSERT NOT EXISTS (SELECT 1 FROM public.collection_events WHERE collection_id = t.id('col_a')),
       u || ' reads col_a events';
@@ -1140,7 +1146,7 @@ BEGIN
       u || ' reads col_a evidence';
     PERFORM t.become('postgres');
   END LOOP;
-  PERFORM t.pass('recyclers (single- and multi-site) read 0 rows from collections, evidence, events and verified lines; owner, site manager and admin still read them');
+  PERFORM t.pass('recyclers (single- and multi-site) read 0 rows from collections, evidence, events and verified lines; owner, active site managers and admin still read them');
 END $$;
 
 -- 37: evidence INSERT: column grants, server-set uploaded_at, the exact

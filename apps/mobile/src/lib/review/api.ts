@@ -1,8 +1,9 @@
 // Site manager reads and the review call. Explicit columns only, under RLS:
 // collections_read_permitted / evidence_read_permitted /
 // verified_items_read_permitted let a manager read rows for sites they can
-// review (can_review_site), and every query also filters by the manager's
-// own assigned sites to state that intent. Collector names come from
+// review (can_review_site). Since migration 013 that is every site: Chemolex
+// staff confirm deliveries from every group, so the lists are not filtered
+// by the manager's own site links. Collector names come from
 // reviewable_collector_names() (007), never from profiles. Reviews go
 // through review_collection() only.
 //
@@ -138,14 +139,12 @@ async function collectorNames(ids: string[]): Promise<Map<string, string | null>
   return new Map(parsed.data.map((row) => [row.collector_id, row.full_name]));
 }
 
-// Pending deliveries at the manager's sites, newest first.
-export async function listPendingDeliveries(siteIds: string[]): Promise<ManagerDelivery[]> {
-  if (siteIds.length === 0) return [];
+// Pending deliveries from every group, newest first.
+export async function listPendingDeliveries(): Promise<ManagerDelivery[]> {
   const { data, error, status } = await supabase
     .from("collection_logs")
     .select(BASE_COLUMNS)
     .eq("status", "pending")
-    .in("site_id", siteIds)
     .order("submitted_at", { ascending: false })
     .limit(LIST_LIMIT);
   if (error) {
@@ -181,16 +180,14 @@ const REVIEWED_COLUMNS =
   "items:collection_verified_items!collection_verified_items_collection_id_fkey(" +
   "material_code, weight_kg, material:materials!collection_verified_items_material_code_fkey(display_name))";
 
-// Deliveries at the manager's sites that this manager reviewed, most
-// recently reviewed first.
-export async function listReviewedDeliveries(managerId: string, siteIds: string[]): Promise<ReviewedDelivery[]> {
-  if (siteIds.length === 0) return [];
+// Deliveries from any group that this manager reviewed, most recently
+// reviewed first.
+export async function listReviewedDeliveries(managerId: string): Promise<ReviewedDelivery[]> {
   const { data, error, status } = await supabase
     .from("collection_logs")
     .select(REVIEWED_COLUMNS)
     .in("status", ["approved", "rejected"])
     .eq("verified_by", managerId)
-    .in("site_id", siteIds)
     .order("verified_at", { ascending: false })
     .limit(LIST_LIMIT);
   if (error) {

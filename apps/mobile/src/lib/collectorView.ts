@@ -52,13 +52,27 @@ export function deliveryTitle(materialName: string, weightKg: number | string): 
 
 // The line under the title: when it was submitted, plus the verified weight
 // once approved or the reason once rejected.
-export function deliveryDetail(delivery: ServerDelivery, now: Date): string {
+export function deliveryDetail(delivery: ServerDelivery, now: Date): string[] {
   const when = friendlyDateTime(delivery.submittedAt, now);
+  let first = when;
   if (delivery.status === "approved" && delivery.verifiedWeightKg !== null) {
-    return `${when} · verified ${delivery.verifiedWeightKg.toFixed(2)} kg`;
+    first = `${when} · verified ${delivery.verifiedWeightKg.toFixed(2)} kg`;
+  } else {
+    const reason = delivery.status === "rejected" ? delivery.rejectionReason?.trim() : null;
+    if (reason) first = `${when} · ${reason}`;
   }
-  const reason = delivery.status === "rejected" ? delivery.rejectionReason?.trim() : null;
-  return reason ? `${when} · ${reason}` : when;
+  const lines = [first];
+  const reviewer = reviewerLine(delivery);
+  if (reviewer) lines.push(reviewer);
+  return lines;
+}
+
+// "Approved by Evans Otieno" / "Rejected by Evans Otieno", or null while
+// pending or when the name is not available.
+export function reviewerLine(delivery: ServerDelivery): string | null {
+  const name = delivery.reviewerName?.trim();
+  if (!name || delivery.status === "pending") return null;
+  return `${delivery.status === "approved" ? "Approved" : "Rejected"} by ${name}`;
 }
 
 export const RECENT_COUNT = 3;

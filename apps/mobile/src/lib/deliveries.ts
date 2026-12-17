@@ -1,6 +1,7 @@
 // The signed-in collector's deliveries on the server, explicit columns only.
 // collections_read_permitted lets a collector read only their own rows; the
-// collector_id filter states that intent explicitly as well.
+// collector_id filter states that intent explicitly as well. Who reviewed
+// each one comes from my_delivery_reviewers() (013), never from profiles.
 
 import { z } from "zod";
 
@@ -68,6 +69,8 @@ export async function listMyDeliveries(userId: string): Promise<ServerDelivery[]
     throw new Error("Your deliveries could not be read.");
   }
 
+  const reviewers = await reviewerNames(parsed.data.filter((row) => row.status !== "pending").map((row) => row.id));
+
   return parsed.data.map((row) => ({
     id: row.id,
     clientRecordId: row.client_record_id,
@@ -78,5 +81,25 @@ export async function listMyDeliveries(userId: string): Promise<ServerDelivery[]
     status: row.status,
     rejectionReason: row.rejection_reason,
     submittedAt: row.submitted_at,
+    reviewerName: reviewers.get(row.id) ?? null,
   }));
+}
+
+const reviewerRows = z.array(z.object({ collection_id: z.string().uuid(), reviewer_name: z.string().nullable() }));
+
+// Reviewer names for the collector's own reviewed deliveries. A failure here
+// is not fatal: the list still shows, without "Approved by".
+async function reviewerNames(ids: string[]): Promise<Map<string, string | null>> {
+  if (ids.length === 0) return new Map();
+  const { data, error, status } = await supabase.rpc("my_delivery_reviewers", { p_collection_ids: ids });
+  if (error) {
+    console.warn(`[history] my_delivery_reviewers failed: HTTP ${status} code=${error.code || "none"} message=${error.message}`);
+    return new Map();
+  }
+  const parsed = reviewerRows.safeParse(data ?? []);
+  if (!parsed.success) {
+    console.warn("[history] my_delivery_reviewers rows did not match the expected shape");
+    return new Map();
+  }
+  return new Map(parsed.data.map((row) => [row.collection_id, row.reviewer_name]));
 }

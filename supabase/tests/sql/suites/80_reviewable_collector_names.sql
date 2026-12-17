@@ -68,17 +68,19 @@ DO $$ BEGIN
   PERFORM t.submit(t.id('c2'), t.site(2));
 END $$;
 
--- 1: a manager gets names only for collectors delivering to their sites
+-- 1: since migration 013 an active manager gets names for collectors with a
+-- delivery at any site (Chemolex staff review every group); collectors with
+-- no delivery still give nothing
 DO $$
 DECLARE v TEXT;
 BEGIN
   v := t.names_as(t.id('m1'), ARRAY['c1', 'c2', 'c3']);
-  ASSERT v = 'Collector One', 'm1 got: ' || v;
+  ASSERT v = 'Collector One|Collector Two', 'm1 got: ' || v;
   v := t.names_as(t.id('m2'), ARRAY['c1', 'c2', 'c3']);
-  ASSERT v = 'Collector Two', 'm2 got: ' || v;
+  ASSERT v = 'Collector One|Collector Two', 'm2 got: ' || v;
   v := t.names_as(t.id('m12'), ARRAY['c1', 'c2', 'c3']);
   ASSERT v = 'Collector One|Collector Two', 'm12 got: ' || v;
-  PERFORM t.pass('managers get names only for collectors with deliveries at their own sites');
+  PERFORM t.pass('active managers get names for collectors with a delivery at any site, never for collectors without one');
 END $$;
 
 -- 2: exactly two columns, id and full_name, and the id matches
@@ -129,13 +131,17 @@ BEGIN
   PERFORM t.pass('admins get names; profiles without deliveries at reviewable sites, unknown, NULL and empty ids give nothing');
 END $$;
 
--- 5: removing the manager from the site removes access; anon cannot execute
+-- 5: access no longer depends on site links (migration 013), but on the
+-- manager being active; anon cannot execute
 DO $$
 DECLARE v TEXT;
 BEGIN
-  DELETE FROM public.user_sites WHERE user_id = t.id('m1') AND site_id = t.site(1);
+  DELETE FROM public.user_sites WHERE user_id = t.id('m1');
   v := t.names_as(t.id('m1'), ARRAY['c1']);
-  ASSERT v = '', 'unassigned manager got: ' || v;
+  ASSERT v = 'Collector One', 'manager without site links got: ' || v;
+  PERFORM t.set_profile(t.id('m1'), 'site_manager', false);
+  v := t.names_as(t.id('m1'), ARRAY['c1']);
+  ASSERT v = '', 'deactivated manager got: ' || v;
   BEGIN
     PERFORM t.become('anon');
     PERFORM public.reviewable_collector_names(ARRAY[t.id('c1')]);
@@ -143,5 +149,5 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   PERFORM t.become('postgres');
-  PERFORM t.pass('access follows the current site assignment; anon cannot execute');
+  PERFORM t.pass('access follows the manager being active, not site links; anon cannot execute');
 END $$;

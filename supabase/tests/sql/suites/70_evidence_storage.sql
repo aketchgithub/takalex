@@ -166,7 +166,9 @@ BEGIN
   ASSERT t.visible_as(t.id('c1'), v_names) = 1, 'owner';
   ASSERT t.visible_as(t.id('m1'), v_names) = 1, 'site manager';
   ASSERT t.visible_as(t.id('admin'), v_names) = 1, 'admin';
-  FOREACH u IN ARRAY ARRAY['c2', 'm2', 'm_off', 'r1'] LOOP
+  -- a manager at another site sees it too since migration 013 (staff review every group)
+  ASSERT t.visible_as(t.id('m2'), v_names) = 1, 'other-site manager';
+  FOREACH u IN ARRAY ARRAY['c2', 'm_off', 'r1'] LOOP
     ASSERT t.visible_as(t.id(u), v_names) = 0, u || ' sees evidence';
   END LOOP;
   ASSERT t.visible_as(NULL, v_names) = 0, 'anon sees evidence';
@@ -174,7 +176,7 @@ BEGIN
   PERFORM t.set_profile(t.id('m1'), 'site_manager', false);
   ASSERT t.visible_as(t.id('m1'), v_names) = 0, 'inactive manager sees evidence';
   PERFORM t.set_profile(t.id('m1'), 'site_manager', true);
-  PERFORM t.pass('read: owner, site manager of the site and admin only; other collector, other-site or inactive manager, recycler and anon see nothing; odd names never visible');
+  PERFORM t.pass('read: owner, active site managers and admin only; other collector, inactive manager, recycler and anon see nothing; odd names never visible');
 END $$;
 
 -- 4: no update, no delete for anyone

@@ -18,6 +18,9 @@ export type ServerDelivery = {
   status: DeliveryStatus;
   rejectionReason: string | null;
   submittedAt: string;
+  // Who approved or rejected it (my_delivery_reviewers, 013); null when
+  // pending or not available.
+  reviewerName?: string | null;
 };
 
 export type Tone = "info" | "success" | "error";

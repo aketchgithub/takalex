@@ -8,7 +8,6 @@ import { deliveryPillLabel } from "@/lib/collectorView";
 import { listReviewedDeliveries, type ReviewedDelivery } from "@/lib/review/api";
 import { reviewedLines } from "@/lib/review/managerView";
 import { collectorLabel } from "@/lib/review/model";
-import { useManagerSites } from "@/lib/review/useManagerSites";
 import { useAuthStore } from "@/stores/authStore";
 
 type ListState =
@@ -20,7 +19,6 @@ export default function ReviewedDeliveriesScreen() {
   const router = useRouter();
   const managerId = useAuthStore((state) => state.profile?.id ?? null);
   const [version, setVersion] = useState(0);
-  const sites = useManagerSites(version);
   const [list, setList] = useState<ListState>({ status: "loading" });
   const [now, setNow] = useState(() => new Date());
 
@@ -31,9 +29,9 @@ export default function ReviewedDeliveriesScreen() {
   useFocusEffect(reload);
 
   useEffect(() => {
-    if (sites.status !== "ready" || !managerId) return;
+    if (!managerId) return;
     let active = true;
-    listReviewedDeliveries(managerId, sites.sites.map((site) => site.id))
+    listReviewedDeliveries(managerId)
       .then((deliveries) => {
         if (active) setList({ status: "ready", deliveries });
       })
@@ -48,7 +46,7 @@ export default function ReviewedDeliveriesScreen() {
     return () => {
       active = false;
     };
-  }, [sites, managerId]);
+  }, [version, managerId]);
 
   return (
     <Screen
@@ -58,10 +56,9 @@ export default function ReviewedDeliveriesScreen() {
       refreshing={false}
       onRefresh={reload}
     >
-      {sites.status === "error" ? <Message tone="error">{sites.message}</Message> : null}
-      {list.status === "loading" && sites.status !== "error" ? <Message>Loading your reviews…</Message> : null}
+      {list.status === "loading" ? <Message>Loading your reviews…</Message> : null}
       {list.status === "error" ? <Message tone="error">{list.message}</Message> : null}
-      {sites.status === "error" || list.status === "error" ? <InlineLink label="Try again" onPress={reload} /> : null}
+      {list.status === "error" ? <InlineLink label="Try again" onPress={reload} /> : null}
       {list.status === "ready" && list.deliveries.length === 0 ? (
         <Message>You have not reviewed any deliveries yet.</Message>
       ) : null}

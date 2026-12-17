@@ -110,6 +110,7 @@ INSERT INTO t.expected_functions VALUES
   ('public.public_site_options()',                             'rpc',        true,  true,  true,  false),
   ('public.review_collection(uuid,boolean,jsonb,text)',        'rpc',        true,  false, true,  false),
   ('public.reviewable_collector_names(uuid[])',                'rpc',        true,  false, true,  false),
+  ('public.my_delivery_reviewers(uuid[])',                    'rpc',        true,  false, true,  false),
   ('public.recycler_material_totals(uuid,date,date)',          'rpc',        true,  false, true,  false),
   ('public.revoke_invitation(uuid)',                           'rpc',        true,  false, true,  false),
   ('public.admin_create_site(text)',                           'rpc',        true,  false, true,  false),
