@@ -21,7 +21,8 @@ CREATE TABLE auth.users (
   email_confirmed_at TIMESTAMPTZ,
   raw_user_meta_data JSONB DEFAULT '{}'::jsonb,
   deleted_at TIMESTAMPTZ,
-  banned_until TIMESTAMPTZ
+  banned_until TIMESTAMPTZ,
+  last_sign_in_at TIMESTAMPTZ
 );
 
 -- Same lookup order as Supabase's auth.uid(): the legacy single-claim

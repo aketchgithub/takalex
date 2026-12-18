@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 import { FilterChips } from "@/components/FilterChips";
 import { InvitationCodeCard, type IssuedInvitation } from "@/components/InvitationCodeCard";
 import { CardHeader } from "@/components/AdminList";
+import { PeopleSwitch } from "@/components/PeopleSwitch";
 import { Card, Row } from "@/components/ReviewUi";
 import { INVITATION_TONES } from "@/components/StatusBadge";
 import { InlineLink, Message, PrimaryButton, Screen, SecondaryButton } from "@/components/Ui";
@@ -78,11 +79,12 @@ export default function InvitationsScreen() {
   return (
     <Screen
       align="top"
-      title="Invitations"
-      subtitle="Codes are shown once, when created or reissued, and never again here."
+      title="People"
+      subtitle="Invitations. Codes are shown once, when created or reissued, and never again here."
       refreshing={false}
       onRefresh={reload}
     >
+      <PeopleSwitch current="invitations" />
       {/* "as any": the generated route types only learn new routes when Expo next starts. */}
       <PrimaryButton label="Invite a team member" onPress={() => router.push("/(admin)/invite" as any)} />
       <FilterChips options={INVITATION_FILTERS} value={filter} onChange={setFilter} />

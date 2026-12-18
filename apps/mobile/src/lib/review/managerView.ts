@@ -9,11 +9,6 @@ export function waitingLabel(count: number): string {
   return `${count} ${count === 1 ? "delivery" : "deliveries"} waiting for review`;
 }
 
-// "Your sites: Njiru, Kariobangi", or null with no sites.
-export function sitesLine(names: string[]): string | null {
-  return names.length > 0 ? `Your sites: ${names.join(", ")}` : null;
-}
-
 function reported(delivery: ManagerDelivery): string {
   return `${deliveryTitle(delivery.materialName ?? delivery.materialCode, delivery.reportedWeightKg)} reported`;
 }

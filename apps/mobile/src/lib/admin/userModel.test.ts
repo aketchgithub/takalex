@@ -1,0 +1,135 @@
+// node --experimental-strip-types --test (npm run test:unit)
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  allowedChanges,
+  displayName,
+  filterUsers,
+  groupsLabel,
+  chooseSite,
+  groupsWarning,
+  roleChangeProblem,
+  sameSites,
+  statusBadge,
+  toggleSite,
+  userWriteErrorMessage,
+  type AdminUser,
+} from "./userModel.ts";
+
+const user = (over: Partial<AdminUser> = {}): AdminUser => ({
+  id: "u1",
+  fullName: "Mary Njeri",
+  email: "mary@example.com",
+  phone: "+254700000001",
+  role: "collector",
+  isActive: true,
+  createdAt: "2026-12-01T08:00:00Z",
+  lastSignInAt: null,
+  siteIds: ["s1"],
+  siteNames: ["Youthprinua"],
+  deliveriesRecorded: 2,
+  deliveriesReviewed: 0,
+  ...over,
+});
+
+describe("filterUsers", () => {
+  const list = [
+    user({ id: "a" }),
+    user({ id: "b", fullName: "Evans Otieno", email: "evans@example.com", role: "site_manager" }),
+    user({ id: "c", fullName: "Old Collector", isActive: false }),
+    user({ id: "d", fullName: "Martina", role: "admin" }),
+  ];
+  const ids = (users: AdminUser[]) => users.map((u) => u.id);
+
+  it("filters by role, active people only", () => {
+    assert.deepEqual(ids(filterUsers(list, "all", "")), ["a", "b", "c", "d"]);
+    assert.deepEqual(ids(filterUsers(list, "collector", "")), ["a"]);
+    assert.deepEqual(ids(filterUsers(list, "site_manager", "")), ["b"]);
+    assert.deepEqual(ids(filterUsers(list, "admin", "")), ["d"]);
+    assert.deepEqual(ids(filterUsers(list, "inactive", "")), ["c"]);
+  });
+  it("searches name, email and phone, ignoring case and spaces", () => {
+    assert.deepEqual(ids(filterUsers(list, "all", "  EVANS ")), ["b"]);
+    assert.deepEqual(ids(filterUsers(list, "all", "evans@")), ["b"]);
+    assert.equal(filterUsers(list, "all", "700000001").length, 4);
+    assert.deepEqual(ids(filterUsers(list, "collector", "evans")), []);
+  });
+});
+
+describe("wording", () => {
+  it("names the person, falling back to the email", () => {
+    assert.equal(displayName(user()), "Mary Njeri");
+    assert.equal(displayName(user({ fullName: "  " })), "mary@example.com");
+    assert.equal(displayName(user({ fullName: null, email: null })), "Name not set");
+  });
+  it("describes the groups by role", () => {
+    assert.equal(groupsLabel(user()), "Youthprinua");
+    assert.equal(groupsLabel(user({ siteNames: ["A", "B"] })), "A, B");
+    assert.equal(groupsLabel(user({ siteNames: ["A", "B", "C"] })), "3 groups");
+    assert.equal(groupsLabel(user({ siteNames: [] })), "No groups");
+    assert.equal(groupsLabel(user({ role: "site_manager", siteNames: [] })), "All groups");
+    assert.equal(groupsLabel(user({ role: "admin", siteNames: [] })), "All groups (admin)");
+  });
+  it("shows active or inactive", () => {
+    assert.deepEqual(statusBadge(user()), { label: "Active", tone: "green" });
+    assert.deepEqual(statusBadge(user({ isActive: false })), { label: "Inactive", tone: "grey" });
+  });
+  it("warns unless a collector has exactly one group", () => {
+    assert.equal(groupsWarning("collector", []), "A collector needs exactly one group.");
+    assert.equal(groupsWarning("collector", ["s1", "s2"]), "A collector needs exactly one group.");
+    assert.equal(groupsWarning("collector", ["s1"]), null);
+    assert.equal(groupsWarning("site_manager", []), null);
+  });
+  it("only lets someone with exactly one group become a collector", () => {
+    assert.match(roleChangeProblem(user({ role: "site_manager", siteIds: [] }), "collector") ?? "", /exactly one group/);
+    assert.match(roleChangeProblem(user({ role: "site_manager", siteIds: ["a", "b"] }), "collector") ?? "", /exactly one/);
+    assert.equal(roleChangeProblem(user({ role: "site_manager", siteIds: ["a"] }), "collector"), null);
+    assert.equal(roleChangeProblem(user({ siteIds: [] }), "recycler"), null);
+  });
+});
+
+describe("allowedChanges", () => {
+  it("lets an admin change other people's role, access and groups", () => {
+    assert.deepEqual(allowedChanges(user(), "me"), { role: true, access: true, groups: true });
+  });
+  it("never changes an admin's role or groups, nor your own role or access", () => {
+    assert.deepEqual(allowedChanges(user({ role: "admin" }), "me"), { role: false, access: true, groups: false });
+    assert.deepEqual(allowedChanges(user({ id: "me", role: "admin" }), "me"), { role: false, access: false, groups: false });
+  });
+});
+
+describe("groups selection", () => {
+  it("compares and toggles", () => {
+    assert.equal(sameSites(["a", "b"], ["b", "a"]), true);
+    assert.equal(sameSites(["a"], ["a", "b"]), false);
+    assert.deepEqual(toggleSite(["a"], "b"), ["a", "b"]);
+    assert.deepEqual(toggleSite(["a", "b"], "a"), ["b"]);
+  });
+  it("gives a collector one group, others several", () => {
+    assert.deepEqual(chooseSite("collector", ["a"], "b"), ["b"]);
+    assert.deepEqual(chooseSite("collector", ["a"], "a"), ["a"]);
+    assert.deepEqual(chooseSite("site_manager", ["a"], "b"), ["a", "b"]);
+  });
+});
+
+describe("userWriteErrorMessage", () => {
+  it("maps the database answers", () => {
+    assert.equal(userWriteErrorMessage({ message: "x", code: "42501" }), "Only an active administrator can manage users.");
+    assert.equal(userWriteErrorMessage({ message: "User not found", code: "P0002" }), "This person was not found. Reload and try again.");
+    assert.equal(
+      userWriteErrorMessage({ message: "Group not found", code: "P0002" }),
+      "One of the groups no longer exists. Reload and try again.",
+    );
+    assert.equal(userWriteErrorMessage({ message: "Nothing to change", code: "22023" }), "Nothing to change.");
+    assert.equal(
+      userWriteErrorMessage({ message: "You cannot change your own role", code: "22023" }),
+      "You cannot change your own role",
+    );
+    assert.equal(userWriteErrorMessage({ message: "boom", code: "XX000" }), "Could not save the change. Try again.");
+    assert.equal(
+      userWriteErrorMessage({ message: "Network request failed", status: 0 }),
+      "Could not reach Takalex. Check your connection and try again.",
+    );
+  });
+});

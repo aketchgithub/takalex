@@ -23,7 +23,7 @@ export default function AdminOverview() {
     <Screen
       align="top"
       title="Admin overview"
-      subtitle="Access requests, invitations and sites are in the tabs below."
+      subtitle="People (users, invitations and access requests) and sites are in the other tabs."
       refreshing={totals.refreshing}
       onRefresh={() => {
         totals.reload();

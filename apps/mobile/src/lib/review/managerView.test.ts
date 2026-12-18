@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { ManagerDelivery, ReviewedDelivery } from "./api.ts";
-import { pendingLines, reviewedLines, sitesLine, waitingLabel } from "./managerView.ts";
+import { pendingLines, reviewedLines, waitingLabel } from "./managerView.ts";
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
 const now = at(2026, 11, 18, 13, 0);
@@ -35,10 +35,6 @@ describe("list headings", () => {
     assert.equal(waitingLabel(1), "1 delivery waiting for review");
     assert.equal(waitingLabel(0), "0 deliveries waiting for review");
     assert.equal(waitingLabel(3), "3 deliveries waiting for review");
-  });
-  it("lists the manager's sites", () => {
-    assert.equal(sitesLine(["Njiru", "Kariobangi"]), "Your sites: Njiru, Kariobangi");
-    assert.equal(sitesLine([]), null);
   });
 });
 

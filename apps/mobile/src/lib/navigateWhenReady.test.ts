@@ -7,7 +7,7 @@ function harness(readyAfter: number, opts: { throwsWhileReady?: number } = {}) {
   let checks = 0;
   let throwsLeft = opts.throwsWhileReady ?? 0;
   const calls = { navigated: 0, gaveUp: [] as unknown[], delays: [] as number[] };
-  const queue: Array<() => void> = [];
+  const queue: (() => void)[] = [];
   const deps = {
     isReady: () => ++checks > readyAfter,
     navigate: () => {

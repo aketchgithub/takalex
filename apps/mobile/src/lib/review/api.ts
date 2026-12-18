@@ -13,10 +13,8 @@
 
 import { z } from "zod";
 
-import { loadAccountSummary, type AssignedSite } from "@/lib/account";
 import type { DeliveryStatus } from "@/lib/outbox/presentation";
 import { supabase } from "@/lib/supabase";
-import type { Profile } from "@/types/auth";
 
 import { reviewErrorMessage, type RpcBreakdownItem, type VerifiableMaterial } from "./model";
 
@@ -112,11 +110,6 @@ function toBase(row: z.infer<typeof baseRow>, names: Map<string, string | null>)
     status: row.status,
     submittedAt: row.submitted_at,
   };
-}
-
-// The manager's assigned sites (their own user_sites rows).
-export async function loadManagerSites(profile: Profile): Promise<AssignedSite[]> {
-  return (await loadAccountSummary(profile)).sites;
 }
 
 const nameRows = z.array(z.object({ collector_id: z.string().uuid(), full_name: z.string().nullable() }));

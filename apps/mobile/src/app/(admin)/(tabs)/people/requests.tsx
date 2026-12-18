@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { FilterChips } from "@/components/FilterChips";
 import { CardHeader } from "@/components/AdminList";
+import { PeopleSwitch } from "@/components/PeopleSwitch";
 import { Card, Row } from "@/components/ReviewUi";
 import { REQUEST_TONES } from "@/components/StatusBadge";
 import {
@@ -59,11 +60,12 @@ export default function AccessRequestsScreen() {
   return (
     <Screen
       align="top"
-      title="Access requests"
-      subtitle="Newest first. Approve a request to invite the person, or reject it with a note."
+      title="People"
+      subtitle="Access requests, newest first. Approve a request to invite the person, or reject it with a note."
       refreshing={false}
       onRefresh={reload}
     >
+      <PeopleSwitch current="requests" />
       <FilterChips options={REQUEST_FILTERS} value={filter} onChange={setFilter} />
 
       {list.status === "loading" ? <Message>Loading access requests…</Message> : null}

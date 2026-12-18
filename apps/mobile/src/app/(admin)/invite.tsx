@@ -6,11 +6,11 @@ import { InviteForm } from "@/components/InviteForm";
 import { Screen } from "@/components/Ui";
 import { useAuthStore } from "@/stores/authStore";
 
-// Opened from Invitations, on the stack above the admin tabs.
+// Opened from People → Invitations, on the stack above the admin tabs.
 // Done returns there (the Invitations list reloads when it comes back).
 function goBack() {
   if (router.canGoBack()) router.back();
-  else router.replace("/(admin)/(tabs)/invitations");
+  else router.replace("/(admin)/(tabs)/people/invitations" as any);
 }
 
 export default function InviteUserScreen() {

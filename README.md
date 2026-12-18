@@ -26,7 +26,7 @@ Rules for anyone (or any AI assistant) changing the code are in [`CLAUDE.md`](CL
 | Collector (waste picker) | Belongs to one site, which is their group ("{site} group"). Records a delivery: reported material, reported weight, in-app photo, device time and (if allowed) location. Works offline; deliveries sync later. |
 | Site manager | Chemolex staff assigned to one or more sites. Reviews pending deliveries for those sites, records the verified breakdown (one or more material lines with verified weights) and approves, or rejects with a reason. Reviews are final. |
 | Recycler | Sees approved, verified totals by material, with optional site and date-range filters. No collector identities, photos or individual deliveries. |
-| Admin | Reviews access requests, invites users, assigns roles and sites, revokes and reissues invitations. Adds, renames, deactivates and reactivates sites (an inactive site takes no new people; collectors already there keep working). Manages the material list (add, edit, reorder, deactivate; delete only unused materials). |
+| Admin | Reviews access requests, invites users, assigns roles and sites, revokes and reissues invitations. Sees everyone who uses the app and changes their role (collector, site manager, recycler), groups and access (deactivate / reactivate; admins are created by hand). Adds, renames, deactivates and reactivates sites (an inactive site takes no new people; collectors already there keep working). Manages the material list (add, edit, reorder, deactivate; delete only unused materials). |
 
 Accounts are invite-only. A waste picker requests access in the app and chooses their
 site; an admin approves the request and the app creates an invitation code, which is

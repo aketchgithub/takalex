@@ -10,6 +10,7 @@ import { useEffect, useState, type PropsWithChildren } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import Feather from "@/components/Feather";
+import { Segmented } from "@/components/Segmented";
 import { Message, Screen, SecondaryButton, uiStylesOf, useUiStyles } from "@/components/Ui";
 import { collectorGroupLabel, loadAccountSummary, type AssignedSite } from "@/lib/account";
 import { appVersionLabel, initials, roleLine, showsAssignedSites } from "@/lib/accountView";
@@ -192,42 +193,6 @@ function LinkRow({
 }
 
 // Three side-by-side choices, one selected (Text size, Appearance).
-function Segmented<T extends string>({
-  name,
-  options,
-  value,
-  onChange,
-}: {
-  name: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const fs = useFontSize();
-  return (
-    <View accessibilityRole="radiogroup" style={styles.segments}>
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            accessibilityLabel={`${name} ${option.label}`}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected }}
-            onPress={() => onChange(option.value)}
-            style={[styles.segment, selected ? styles.segmentSelected : null]}
-          >
-            <Text style={[styles.segmentText, selected ? styles.segmentTextSelected : null, { fontSize: fs(type.body) }]}>
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     profile: { ...uiStylesOf(c).card, alignItems: "center", flexDirection: "row", gap: 14 },
@@ -259,21 +224,4 @@ const makeStyles = (c: Palette) =>
     pressed: { backgroundColor: c.background },
     rowDivider: { backgroundColor: c.divider, height: 1, marginLeft: 48 },
     spaced: { marginTop: 8 },
-    segments: {
-      backgroundColor: c.track,
-      borderRadius: radius.md,
-      flexDirection: "row",
-      gap: 4,
-      padding: 4,
-    },
-    segment: {
-      alignItems: "center",
-      borderRadius: radius.sm,
-      flex: 1,
-      justifyContent: "center",
-      minHeight: touch.min,
-    },
-    segmentSelected: { backgroundColor: c.primary },
-    segmentText: { color: c.text, fontWeight: "600" },
-    segmentTextSelected: { color: c.onPrimary },
   });
