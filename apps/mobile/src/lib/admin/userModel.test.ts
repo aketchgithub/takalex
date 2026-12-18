@@ -6,9 +6,9 @@ import {
   allowedChanges,
   displayName,
   filterUsers,
-  groupsLabel,
+  sitesLabel,
   chooseSite,
-  groupsWarning,
+  sitesWarning,
   roleChangeProblem,
   sameSites,
   statusBadge,
@@ -63,26 +63,26 @@ describe("wording", () => {
     assert.equal(displayName(user({ fullName: "  " })), "mary@example.com");
     assert.equal(displayName(user({ fullName: null, email: null })), "Name not set");
   });
-  it("describes the groups by role", () => {
-    assert.equal(groupsLabel(user()), "Youthprinua");
-    assert.equal(groupsLabel(user({ siteNames: ["A", "B"] })), "A, B");
-    assert.equal(groupsLabel(user({ siteNames: ["A", "B", "C"] })), "3 groups");
-    assert.equal(groupsLabel(user({ siteNames: [] })), "No groups");
-    assert.equal(groupsLabel(user({ role: "site_manager", siteNames: [] })), "All groups");
-    assert.equal(groupsLabel(user({ role: "admin", siteNames: [] })), "All groups (admin)");
+  it("describes the sites by role", () => {
+    assert.equal(sitesLabel(user()), "Youthprinua");
+    assert.equal(sitesLabel(user({ siteNames: ["A", "B"] })), "A, B");
+    assert.equal(sitesLabel(user({ siteNames: ["A", "B", "C"] })), "3 sites");
+    assert.equal(sitesLabel(user({ siteNames: [] })), "No sites");
+    assert.equal(sitesLabel(user({ role: "site_manager", siteNames: [] })), "All sites");
+    assert.equal(sitesLabel(user({ role: "admin", siteNames: [] })), "All sites (admin)");
   });
   it("shows active or inactive", () => {
     assert.deepEqual(statusBadge(user()), { label: "Active", tone: "green" });
     assert.deepEqual(statusBadge(user({ isActive: false })), { label: "Inactive", tone: "grey" });
   });
-  it("warns unless a collector has exactly one group", () => {
-    assert.equal(groupsWarning("collector", []), "A collector needs exactly one group.");
-    assert.equal(groupsWarning("collector", ["s1", "s2"]), "A collector needs exactly one group.");
-    assert.equal(groupsWarning("collector", ["s1"]), null);
-    assert.equal(groupsWarning("site_manager", []), null);
+  it("warns unless a collector has exactly one site", () => {
+    assert.equal(sitesWarning("collector", []), "A collector needs exactly one site.");
+    assert.equal(sitesWarning("collector", ["s1", "s2"]), "A collector needs exactly one site.");
+    assert.equal(sitesWarning("collector", ["s1"]), null);
+    assert.equal(sitesWarning("site_manager", []), null);
   });
-  it("only lets someone with exactly one group become a collector", () => {
-    assert.match(roleChangeProblem(user({ role: "site_manager", siteIds: [] }), "collector") ?? "", /exactly one group/);
+  it("only lets someone with exactly one site become a collector", () => {
+    assert.match(roleChangeProblem(user({ role: "site_manager", siteIds: [] }), "collector") ?? "", /exactly one site/);
     assert.match(roleChangeProblem(user({ role: "site_manager", siteIds: ["a", "b"] }), "collector") ?? "", /exactly one/);
     assert.equal(roleChangeProblem(user({ role: "site_manager", siteIds: ["a"] }), "collector"), null);
     assert.equal(roleChangeProblem(user({ siteIds: [] }), "recycler"), null);
@@ -90,23 +90,23 @@ describe("wording", () => {
 });
 
 describe("allowedChanges", () => {
-  it("lets an admin change other people's role, access and groups", () => {
-    assert.deepEqual(allowedChanges(user(), "me"), { role: true, access: true, groups: true });
+  it("lets an admin change other people's role, access and sites", () => {
+    assert.deepEqual(allowedChanges(user(), "me"), { role: true, access: true, sites: true });
   });
-  it("never changes an admin's role or groups, nor your own role or access", () => {
-    assert.deepEqual(allowedChanges(user({ role: "admin" }), "me"), { role: false, access: true, groups: false });
-    assert.deepEqual(allowedChanges(user({ id: "me", role: "admin" }), "me"), { role: false, access: false, groups: false });
+  it("never changes an admin's role or sites, nor your own role or access", () => {
+    assert.deepEqual(allowedChanges(user({ role: "admin" }), "me"), { role: false, access: true, sites: false });
+    assert.deepEqual(allowedChanges(user({ id: "me", role: "admin" }), "me"), { role: false, access: false, sites: false });
   });
 });
 
-describe("groups selection", () => {
+describe("sites selection", () => {
   it("compares and toggles", () => {
     assert.equal(sameSites(["a", "b"], ["b", "a"]), true);
     assert.equal(sameSites(["a"], ["a", "b"]), false);
     assert.deepEqual(toggleSite(["a"], "b"), ["a", "b"]);
     assert.deepEqual(toggleSite(["a", "b"], "a"), ["b"]);
   });
-  it("gives a collector one group, others several", () => {
+  it("gives a collector one site, others several", () => {
     assert.deepEqual(chooseSite("collector", ["a"], "b"), ["b"]);
     assert.deepEqual(chooseSite("collector", ["a"], "a"), ["a"]);
     assert.deepEqual(chooseSite("site_manager", ["a"], "b"), ["a", "b"]);
@@ -119,7 +119,16 @@ describe("userWriteErrorMessage", () => {
     assert.equal(userWriteErrorMessage({ message: "User not found", code: "P0002" }), "This person was not found. Reload and try again.");
     assert.equal(
       userWriteErrorMessage({ message: "Group not found", code: "P0002" }),
-      "One of the groups no longer exists. Reload and try again.",
+      "One of the sites no longer exists. Reload and try again.",
+    );
+    // The database says "group"; the app says "site".
+    assert.equal(
+      userWriteErrorMessage({ message: "A collector needs exactly one group", code: "22023" }),
+      "A collector needs exactly one site",
+    );
+    assert.equal(
+      userWriteErrorMessage({ message: "Administrators are not linked to groups", code: "22023" }),
+      "Administrators are not linked to sites",
     );
     assert.equal(userWriteErrorMessage({ message: "Nothing to change", code: "22023" }), "Nothing to change.");
     assert.equal(

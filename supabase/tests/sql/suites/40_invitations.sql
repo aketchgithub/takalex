@@ -823,16 +823,17 @@ BEGIN
 END $$;
 
 -- ============================================================ S1b: sites per role
--- Collectors and site managers need at least one site in register, reissue
--- and consume; recyclers may have none. All calls run as service_role.
+-- Collectors need exactly one site in register, reissue and consume; site
+-- managers (since 016: they confirm deliveries from every site, 013) and
+-- recyclers may have none. All calls run as service_role.
 
 -- 32: register
 DO $$
 DECLARE v_u UUID; v_inv UUID; v_role TEXT; v_sites UUID[]; k INTEGER := 0;
 BEGIN
   PERFORM t.become('service_role');
-  -- collector / site_manager with '{}' or NULL: refused, nothing written
-  FOREACH v_role IN ARRAY ARRAY['collector', 'site_manager'] LOOP
+  -- collector with '{}' or NULL: refused, nothing written
+  FOREACH v_role IN ARRAY ARRAY['collector'] LOOP
     FOR i IN 1..2 LOOP
       k := k + 1;
       v_sites := CASE i WHEN 1 THEN '{}'::uuid[] ELSE NULL END;
@@ -885,13 +886,25 @@ BEGIN
   END;
   ASSERT t.inv_count(v_u) = 0;
 
-  -- site manager with one site: accepted (control)
+  -- site manager with one site: accepted
   v_u := t.mkuser('s1b_mgr', 's1b.mgr@example.test');
   v_inv := public.register_invitation(v_u, 's1b.mgr@example.test', 'Mgr', 'site_manager',
     ARRAY[t.site(6)], t.id('admin'), t.h('s1bmgr'));
   PERFORM t.put('s1b_mgr_inv', v_inv);
   ASSERT t.sites_of(v_u) = ARRAY[t.site(6)];
-  PERFORM t.pass('register: collector/site_manager need >= 1 site ({} and NULL refused, nothing written); recycler may have 0 (or some) sites');
+
+  -- site manager with '{}' and with NULL: accepted, zero sites (016)
+  FOR i IN 1..2 LOOP
+    v_sites := CASE i WHEN 1 THEN '{}'::uuid[] ELSE NULL END;
+    v_u := t.mkuser('s1b_mgr0_' || i, 's1b.mgr0' || i || '@example.test');
+    v_inv := public.register_invitation(v_u, 's1b.mgr0' || i || '@example.test', 'Mgr',
+      'site_manager', v_sites, t.id('admin'), t.h('s1bmgr0' || i));
+    PERFORM t.put('s1b_mgr0_inv_' || i, v_inv);
+    ASSERT t.status(v_inv) = 'pending';
+    ASSERT t.sites_of(v_u) = '{}', 'site manager got sites';
+    ASSERT (SELECT p.role = 'site_manager' AND NOT p.is_active FROM t.profile(v_u) AS p);
+  END LOOP;
+  PERFORM t.pass('register: collector needs a site ({} and NULL refused, nothing written); site manager and recycler may have 0 (or some) sites');
 END $$;
 
 -- 33: consume
@@ -910,24 +923,23 @@ BEGIN
     ASSERT (SELECT p.is_active AND p.role = 'recycler' FROM t.profile(v_u) AS p);
   END LOOP;
 
-  -- a site manager whose sites were removed cannot activate
+  -- site managers activate with no sites (016), including one whose site
+  -- was removed
+  FOR i IN 1..2 LOOP
+    v_inv := t.id('s1b_mgr0_inv_' || i);
+    v_u := t.id('s1b_mgr0_' || i);
+    PERFORM t.confirm(v_u);
+    ASSERT t.consume(v_inv) = v_inv;
+    ASSERT (SELECT p.is_active AND p.role = 'site_manager' FROM t.profile(v_u) AS p);
+  END LOOP;
   v_inv := t.id('s1b_mgr_inv');
   v_u := t.id('s1b_mgr');
   PERFORM t.confirm(v_u);
   PERFORM t.as_owner(format('DELETE FROM public.user_sites WHERE user_id = %L', v_u));
-  BEGIN
-    PERFORM t.consume(v_inv);
-    RAISE EXCEPTION 'site manager consumed without sites';
-  EXCEPTION WHEN raise_exception THEN
-    ASSERT SQLERRM = 'No site assignment exists for this invitation', SQLERRM;
-  END;
-  ASSERT t.status(v_inv) = 'pending' AND NOT (t.profile(v_u)).is_active;
-  -- with a site again it activates
-  PERFORM t.assign(v_u, t.site(6));
   ASSERT t.consume(v_inv) = v_inv;
   ASSERT (SELECT p.is_active AND p.role = 'site_manager' FROM t.profile(v_u) AS p);
-  -- (collector without sites: test 14)
-  PERFORM t.pass('consume: recycler with 0 sites activates; site manager (and collector, test 14) with 0 sites refused, nothing changed');
+  -- (collector without sites: refused, test 14)
+  PERFORM t.pass('consume: recycler and site manager with 0 sites activate; collector with 0 sites refused (test 14)');
 END $$;
 
 -- 34: reissue
@@ -941,8 +953,8 @@ BEGIN
   PERFORM t.expire(v_inv);
   v_before := to_jsonb(t.inv(v_inv));
 
-  -- collector / site_manager with '{}' or NULL: refused, nothing changed
-  FOREACH v_role IN ARRAY ARRAY['collector', 'site_manager'] LOOP
+  -- collector with '{}' or NULL: refused, nothing changed
+  FOREACH v_role IN ARRAY ARRAY['collector'] LOOP
     BEGIN
       PERFORM public.reissue_invitation(v_inv, t.id('admin'), t.h('s1bre2'), 'Re',
         v_role::public.user_role, '{}'::uuid[]);
@@ -982,7 +994,17 @@ BEGIN
   v_new := public.reissue_invitation(v_inv, t.id('admin'), t.h('s1bre5'), 'Re2',
     'recycler', NULL);
   ASSERT t.status(v_new) = 'pending' AND t.sites_of(v_u) = '{}';
-  PERFORM t.pass('reissue: collector/site_manager need >= 1 site ({} and NULL refused, nothing changed); recycler may be reissued with 0 sites and then consumed');
+
+  -- site manager reissue with no sites is accepted too (016)
+  v_u := t.mkuser('s1b_re3', 's1b.re3@example.test');
+  v_inv := public.register_invitation(v_u, 's1b.re3@example.test', 'Re3', 'collector',
+    ARRAY[t.site(8)], t.id('admin'), t.h('s1bre6'));
+  PERFORM t.revoke_as(v_inv, t.id('admin'));
+  v_new := public.reissue_invitation(v_inv, t.id('admin'), t.h('s1bre7'), 'Re3',
+    'site_manager', '{}'::uuid[]);
+  ASSERT t.status(v_new) = 'pending' AND t.sites_of(v_u) = '{}';
+  ASSERT (t.profile(v_u)).role = 'site_manager';
+  PERFORM t.pass('reissue: collector needs a site ({} and NULL refused, nothing changed); recycler and site manager may be reissued with 0 sites, then consumed');
 END $$;
 
 -- ============================================================ activation claim

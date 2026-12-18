@@ -54,13 +54,13 @@ export function displayName(user: AdminUser): string {
   return user.fullName?.trim() || user.email || "Name not set";
 }
 
-// "3 groups" / "Youthprinua" / "No groups"
-export function groupsLabel(user: AdminUser): string {
-  if (user.role === "admin") return "All groups (admin)";
-  if (user.role === "site_manager") return "All groups";
-  if (user.siteNames.length === 0) return "No groups";
+// "3 sites" / "Youthprinua" / "No sites"
+export function sitesLabel(user: AdminUser): string {
+  if (user.role === "admin") return "All sites (admin)";
+  if (user.role === "site_manager") return "All sites";
+  if (user.siteNames.length === 0) return "No sites";
   if (user.siteNames.length <= 2) return user.siteNames.join(", ");
-  return `${user.siteNames.length} groups`;
+  return `${user.siteNames.length} sites`;
 }
 
 export function statusBadge(user: AdminUser): { label: string; tone: "green" | "grey" } {
@@ -68,10 +68,10 @@ export function statusBadge(user: AdminUser): { label: string; tone: "green" | "
 }
 
 // What an admin may change on this person's page.
-export function allowedChanges(user: AdminUser, myId: string | null): { role: boolean; access: boolean; groups: boolean } {
+export function allowedChanges(user: AdminUser, myId: string | null): { role: boolean; access: boolean; sites: boolean } {
   const self = myId !== null && user.id === myId;
   const admin = user.role === "admin";
-  return { role: !self && !admin, access: !self, groups: !admin };
+  return { role: !self && !admin, access: !self, sites: !admin };
 }
 
 export function sameSites(a: string[], b: string[]): boolean {
@@ -84,23 +84,23 @@ export function toggleSite(ids: string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 }
 
-// A collector records for exactly one group (migration 015), so choosing a
-// group replaces their current one; other roles may have several.
+// A collector records at exactly one site (migration 015), so choosing a
+// site replaces their current one; other roles may have several.
 export function chooseSite(role: UserRole, ids: string[], id: string): string[] {
   return role === "collector" ? [id] : toggleSite(ids, id);
 }
 
-export const COLLECTOR_ONE_GROUP = "A collector needs exactly one group.";
+export const COLLECTOR_ONE_SITE = "A collector needs exactly one site.";
 
-export function groupsWarning(role: UserRole, siteIds: string[]): string | null {
-  return role === "collector" && siteIds.length !== 1 ? COLLECTOR_ONE_GROUP : null;
+export function sitesWarning(role: UserRole, siteIds: string[]): string | null {
+  return role === "collector" && siteIds.length !== 1 ? COLLECTOR_ONE_SITE : null;
 }
 
 // Why a role cannot be given yet, or null. Becoming a collector needs
-// exactly one group already (migration 015).
+// exactly one site already (migration 015).
 export function roleChangeProblem(user: AdminUser, role: UserRole): string | null {
   if (role === "collector" && user.siteIds.length !== 1) {
-    return "A collector needs exactly one group. Set their group below first, then change the role.";
+    return "A collector needs exactly one site. Set their site below first, then change the role.";
   }
   return null;
 }
@@ -112,10 +112,13 @@ export function userWriteErrorMessage(error: RemoteError): string {
       return "Only an active administrator can manage users.";
     case "P0002":
       return error.message === "Group not found"
-        ? "One of the groups no longer exists. Reload and try again."
+        ? "One of the sites no longer exists. Reload and try again."
         : "This person was not found. Reload and try again.";
     case "22023":
-      return error.message === "Nothing to change" ? "Nothing to change." : error.message;
+      // The database (014, 015) says "group"; the app says "site".
+      return error.message === "Nothing to change"
+        ? "Nothing to change."
+        : error.message.replace(/\bgroup(s?)\b/g, "site$1");
     default:
       return "Could not save the change. Try again.";
   }

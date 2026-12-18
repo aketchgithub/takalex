@@ -42,7 +42,7 @@ and never touches a remote project.
 | `10_access_requests` | anon submission, column grants, validation, site rules (`site_id`), `public_site_options()`, admin review rights, reviewer trigger |
 | `20_collections` | insert integrity, offline idempotency, `review_collection()`, payout eligibility, finality, audit events, RLS reads, evidence rows (exact path, stored object, active collector) |
 | `30_bootstrap_and_seed` | the 8 real sites (005) and their idempotency, empty seed, `bootstrap_first_admin()` eligibility, concurrency, permissions |
-| `40_invitations` | register, verify, failed attempts, lockout, expiry, consume (Auth checks), reissue, revoke (audit), constraints, permissions |
+| `40_invitations` | register, verify, failed attempts, lockout, expiry, consume (Auth checks), reissue, revoke (audit), constraints, permissions; sites per role (016): a collector needs a site, a site manager or recycler may have none |
 | `50_invitations_concurrency` | concurrent register / reissue / verify / consume / revoke |
 | `60_privileges` | exact grant and EXECUTE matrix for every table and function in `public`, ACLs, ownership, RLS, default privileges |
 | `70_evidence_storage` | the `collection-evidence` bucket row and the RLS policies on `storage.objects` (against the storage stub) |

@@ -5,7 +5,7 @@ import { DeliveryRow, ListCard } from "@/components/DeliveryList";
 import { FilterChips } from "@/components/FilterChips";
 import { PeopleSwitch } from "@/components/PeopleSwitch";
 import { Field, InlineLink, Message, Screen } from "@/components/Ui";
-import { USER_FILTERS, displayName, filterUsers, groupsLabel, statusBadge, type AdminUser, type UserFilter } from "@/lib/admin/userModel";
+import { USER_FILTERS, displayName, filterUsers, sitesLabel, statusBadge, type AdminUser, type UserFilter } from "@/lib/admin/userModel";
 import { listUsers } from "@/lib/admin/users";
 import { roleLabels } from "@/types/auth";
 
@@ -15,7 +15,7 @@ type ListState =
   | { status: "ready"; users: AdminUser[] };
 
 // People → Users: everyone who uses the app (admin_list_users, migration
-// 014). Tap a person to change their role, groups or access.
+// 014). Tap a person to change their role, sites or access.
 export default function UsersScreen() {
   const [filter, setFilter] = useState<UserFilter>("all");
   const [query, setQuery] = useState("");
@@ -46,7 +46,7 @@ export default function UsersScreen() {
     <Screen
       align="top"
       title="People"
-      subtitle="Everyone who uses Takalex. Tap a person to change their role, groups or access."
+      subtitle="Everyone who uses Takalex. Tap a person to change their role, sites or access."
       refreshing={false}
       onRefresh={reload}
     >
@@ -75,9 +75,9 @@ export default function UsersScreen() {
           {users.map((user) => (
             <DeliveryRow
               key={user.id}
-              accessibilityHint="Opens this person's role, groups and access"
+              accessibilityHint="Opens this person's role, sites and access"
               badge={statusBadge(user)}
-              detail={[user.email ?? user.phone ?? "No email", `${roleLabels[user.role]} · ${groupsLabel(user)}`]}
+              detail={[user.email ?? user.phone ?? "No email", `${roleLabels[user.role]} · ${sitesLabel(user)}`]}
               onPress={() => router.push({ pathname: "/(admin)/user/[id]", params: { id: user.id } } as any)}
               title={displayName(user)}
             />

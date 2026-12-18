@@ -14,7 +14,7 @@ import {
   allowedChanges,
   chooseSite,
   displayName,
-  groupsWarning,
+  sitesWarning,
   roleChangeProblem,
   sameSites,
   statusBadge,
@@ -36,7 +36,7 @@ type Load =
 type AssignableRole = Exclude<UserRole, "admin">;
 
 // A person's page, opened from People → Users: their details, and (within
-// the rules of migration 014) their role, groups and access.
+// the rules of migrations 014 and 015) their role, sites and access.
 export default function UserScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const myId = useAuthStore((state) => state.profile?.id ?? null);
@@ -82,7 +82,7 @@ export default function UserScreen() {
     );
   }
 
-  // Keyed by the saved groups, so the checkboxes start from them again
+  // Keyed by the saved sites, so the checkboxes start from them again
   // whenever a save changes them.
   return (
     <UserDetail
@@ -118,11 +118,11 @@ function UserDetail({
   const ui = useUiStyles();
   const can = allowedChanges(user, myId);
   const name = displayName(user);
-  const [busy, setBusy] = useState<"role" | "access" | "groups" | null>(null);
+  const [busy, setBusy] = useState<"role" | "access" | "sites" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>(user.siteIds);
 
-  const run = (kind: "role" | "access" | "groups", action: () => Promise<string | null>, done: string) => {
+  const run = (kind: "role" | "access" | "sites", action: () => Promise<string | null>, done: string) => {
     setBusy(kind);
     setError(null);
     onStart();
@@ -146,10 +146,10 @@ function UserDetail({
       title: `Make ${name} a ${label}?`,
       message:
         role === "site_manager"
-          ? `${name} will confirm and approve deliveries from every group.`
+          ? `${name} will confirm and approve deliveries from every site.`
           : role === "collector"
-            ? `${name} will record deliveries for the groups they are linked to.`
-            : `${name} will see available materials per group.`,
+            ? `${name} will record deliveries at their site.`
+            : `${name} will see available materials per site.`,
       confirmLabel: "Change role",
     }).then((ok) => {
       if (ok) run("role", () => setUserRole(user.id, role), `${name} is now a ${label}. They need to sign out and back in to see it.`);
@@ -162,7 +162,7 @@ function UserDetail({
       title: deactivate ? `Deactivate ${name}?` : `Reactivate ${name}?`,
       message: deactivate
         ? `${name} will lose access to Takalex straight away. Their deliveries and reviews are kept. You can reactivate them later.`
-        : `${name} will be able to use Takalex again with their current role and groups.`,
+        : `${name} will be able to use Takalex again with their current role and sites.`,
       confirmLabel: deactivate ? "Deactivate" : "Reactivate",
       destructive: deactivate,
     }).then((ok) => {
@@ -176,9 +176,9 @@ function UserDetail({
     });
   };
 
-  const saveGroups = () => run("groups", () => setUserSites(user.id, selected), "Groups saved.");
+  const saveSites = () => run("sites", () => setUserSites(user.id, selected), "Sites saved.");
 
-  const warning = groupsWarning(user.role, selected);
+  const warning = sitesWarning(user.role, selected);
   const unchanged = sameSites(selected, user.siteIds);
 
   return (
@@ -218,21 +218,21 @@ function UserDetail({
 
       <Card>
         <Text accessibilityRole="header" style={ui.sectionHeading}>
-          Groups
+          Sites
         </Text>
         {user.role === "admin" ? (
-          <Text style={ui.meta}>Administrators see every group.</Text>
+          <Text style={ui.meta}>Administrators see every site.</Text>
         ) : (
           <>
             {user.role === "site_manager" ? (
               <Text style={ui.meta}>
-                Site managers confirm deliveries from every group. Groups here only matter if they change role later.
+                Site managers confirm deliveries from every site. Sites here only matter if their role changes later.
               </Text>
             ) : (
               <Text style={ui.meta}>
                 {user.role === "collector"
-                  ? "The one group this person records deliveries for."
-                  : "The groups this person is linked to."}
+                  ? "The one site this person records deliveries at."
+                  : "The sites this person is linked to."}
               </Text>
             )}
             {sites.map((site) => (
@@ -246,10 +246,10 @@ function UserDetail({
             ))}
             {warning ? <Text style={ui.meta}>{warning}</Text> : null}
             <PrimaryButton
-              label="Save groups"
+              label="Save sites"
               disabled={unchanged || warning !== null || busy !== null}
-              loading={busy === "groups"}
-              onPress={saveGroups}
+              loading={busy === "sites"}
+              onPress={saveSites}
             />
           </>
         )}
@@ -282,7 +282,7 @@ function UserDetail({
   );
 }
 
-// A checkbox, or a radio button when only one may be chosen (a collector's group).
+// A checkbox, or a radio button when only one may be chosen (a collector's site).
 function SiteCheck({
   label,
   checked,

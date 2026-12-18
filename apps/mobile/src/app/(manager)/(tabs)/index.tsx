@@ -58,7 +58,7 @@ export default function PendingDeliveriesScreen() {
     <Screen
       align="top"
       title={name ? `${greeting(now)}, ${name}` : greeting(now)}
-      subtitle="Deliveries from all groups"
+      subtitle="Deliveries from all sites"
       refreshing={false}
       onRefresh={reload}
     >

@@ -58,10 +58,13 @@ export function InviteForm({
   const [siteNotice, setSiteNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const sitesRequired = role !== "recycler";
   // A collector's site is their group, so collectors get exactly one site
-  // (enforced by invite-user and register_invitation as well).
+  // (enforced by invite-user and register_invitation as well). Site
+  // managers confirm deliveries from every site (013), so they are invited
+  // with none (016); recyclers may choose some.
   const singleSite = role === "collector";
+  const sitesRequired = singleSite;
+  const showSites = role !== "site_manager";
   const requestHasNoEmail = request !== undefined && !request.email?.trim();
 
   useEffect(() => {
@@ -97,8 +100,10 @@ export function InviteForm({
 
   function chooseRole(next: InviteRole) {
     setRole(next);
-    // Switching to collector keeps at most one of the selected sites.
+    // Switching to collector keeps at most one of the selected sites; a
+    // site manager gets none.
     if (next === "collector") setSelectedSiteIds((current) => current.slice(0, 1));
+    if (next === "site_manager") setSelectedSiteIds([]);
   }
 
   async function submit() {
@@ -128,17 +133,13 @@ export function InviteForm({
       setFormError("Choose the collector's site (their group).");
       return;
     }
-    if (sitesRequired && selectedSiteIds.length === 0) {
-      setFormError("Site managers must be assigned at least one site.");
-      return;
-    }
 
     setFormError(null);
     const error = await onSubmit({
       email: emailResult.data.toLowerCase(),
       fullName: nameResult.data,
       role,
-      siteIds: selectedSiteIds,
+      siteIds: showSites ? selectedSiteIds : [],
     });
     if (error) setFormError(error);
   }
@@ -186,51 +187,52 @@ export function InviteForm({
         })}
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>
-          {singleSite ? "Site (exactly one)" : sitesRequired ? "Assigned sites (at least one)" : "Assigned sites (optional)"}
-        </Text>
-        <Text style={styles.helper}>
-          {singleSite
-            ? "A collector's group is their site. Choose one."
-            : sitesRequired
-              ? "Select every site this person works at."
-              : "Recyclers do not need a site."}
-        </Text>
-        {siteNotice ? <Message tone="error">{siteNotice}</Message> : null}
+      {showSites ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{singleSite ? "Site (exactly one)" : "Assigned sites (optional)"}</Text>
+          <Text style={styles.helper}>
+            {singleSite ? "A collector's group is their site. Choose one." : "Recyclers do not need a site."}
+          </Text>
+          {siteNotice ? <Message tone="error">{siteNotice}</Message> : null}
 
-        {isLoadingSites ? (
-          <ActivityIndicator color={c.primary} />
-        ) : siteError ? (
-          <Message tone="error">{siteError}</Message>
-        ) : sites.length === 0 ? (
-          <Message>No active sites are available.</Message>
-        ) : (
-          sites.map((site) => {
-            const selected = selectedSiteIds.includes(site.id);
-            return (
-              <Pressable
-                key={site.id}
-                accessibilityRole={singleSite ? "radio" : "checkbox"}
-                accessibilityState={{ checked: selected }}
-                onPress={() => toggleSite(site.id)}
-                style={[styles.siteOption, selected ? styles.siteOptionSelected : null]}
-              >
-                {singleSite ? (
-                  <View style={[styles.radio, styles.siteRadio, selected ? styles.radioSelected : null]} />
-                ) : (
-                  <View style={[styles.checkbox, selected ? styles.checkboxSelected : null]}>
-                    {selected ? <Text style={styles.checkmark}>✓</Text> : null}
-                  </View>
-                )}
-                <Text style={styles.siteName}>{site.name}</Text>
-              </Pressable>
-            );
-          })
-        )}
+          {isLoadingSites ? (
+            <ActivityIndicator color={c.primary} />
+          ) : siteError ? (
+            <Message tone="error">{siteError}</Message>
+          ) : sites.length === 0 ? (
+            <Message>No active sites are available.</Message>
+          ) : (
+            sites.map((site) => {
+              const selected = selectedSiteIds.includes(site.id);
+              return (
+                <Pressable
+                  key={site.id}
+                  accessibilityRole={singleSite ? "radio" : "checkbox"}
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => toggleSite(site.id)}
+                  style={[styles.siteOption, selected ? styles.siteOptionSelected : null]}
+                >
+                  {singleSite ? (
+                    <View style={[styles.radio, styles.siteRadio, selected ? styles.radioSelected : null]} />
+                  ) : (
+                    <View style={[styles.checkbox, selected ? styles.checkboxSelected : null]}>
+                      {selected ? <Text style={styles.checkmark}>✓</Text> : null}
+                    </View>
+                  )}
+                  <Text style={styles.siteName}>{site.name}</Text>
+                </Pressable>
+              );
+            })
+          )}
 
-        <Text style={styles.selectionCount}>{selectedSiteIds.length} site(s) selected</Text>
-      </View>
+          <Text style={styles.selectionCount}>{selectedSiteIds.length} site(s) selected</Text>
+        </View>
+      ) : (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Sites</Text>
+          <Text style={styles.helper}>Site managers confirm deliveries from every site, so no site is needed.</Text>
+        </View>
+      )}
 
       {formError ? <Message tone="error">{formError}</Message> : null}
 
