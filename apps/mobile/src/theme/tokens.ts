@@ -68,12 +68,16 @@ export const darkColors: Palette = {
 
 export type ColorScheme = "light" | "dark";
 
-// Colours for chart series (one per material), in order; repeated when there
-// are more materials. Each is distinct from its neighbours and readable on
-// the theme's surface.
+// Colours for chart series, in this fixed order (a material keeps its
+// colour whatever is filtered). Checked with a colour-blindness validator
+// (adjacent pairs distinguishable for the common types of colour blindness,
+// clearly different with normal vision) on the light surface and the dark
+// one. A few are lighter than 3:1 on white, so every chart puts the name
+// and value next to each colour. Beyond six series, charts group the rest
+// as "Other" in the muted colour rather than repeating a colour.
 export const chartSeries: Record<ColorScheme, readonly string[]> = {
-  light: ["#1F6B45", "#2F6FB2", "#C27C0E", "#8E4FB0", "#C2410C", "#4B7F8C"],
-  dark: ["#5BC48F", "#6FA8E8", "#F0B866", "#C08BE0", "#F08A5D", "#7FB8C4"],
+  light: ["#257DE0", "#F47230", "#00B894", "#F2A600", "#EE7FAC", "#008A17"],
+  dark: ["#338CED", "#E76624", "#00A888", "#D28E05", "#E24D8B", "#0AAC23"],
 };
 
 export function paletteFor(scheme: ColorScheme): Palette {

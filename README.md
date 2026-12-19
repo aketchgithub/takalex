@@ -38,7 +38,7 @@ is switched on ([`docs/password-reset.md`](docs/password-reset.md)).
 ## Materials
 
 Materials are a lookup table (`public.materials`, seeded in migration `001`), not a
-hardcoded list, and admins manage it in the app (Admin overview → Manage materials,
+hardcoded list, and admins manage it in the app (Admin dashboard → Manage materials,
 migration `010`). Each material has flags that the database enforces:
 
 | Material | Collectors report | Managers verify | Recyclers see |

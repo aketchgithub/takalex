@@ -55,7 +55,9 @@ by Netlify once the record is live.
 
 ## Check after each upload
 
-On the live address, signed in as the hosted admin: Overview with Analytics,
+On the live address, signed in as the hosted admin: the Dashboard (headline
+numbers, trend, by site, materials, live activity; the "Live" pill turns on
+when Realtime connects) and Deliveries (filters, Show more, Download Excel, and Excel or PDF for one delivery),
 People (Users with a person's page, Invitations and Invite, Requests), Sites,
 Materials, Account; a deactivate / reactivate confirms in the browser. Signed in as any other role:
 "Use the Takalex app".
