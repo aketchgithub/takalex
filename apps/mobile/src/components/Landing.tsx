@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ChemolexLogo } from "@/components/ChemolexLogo";
 import { CONTENT_MAX_WIDTH, InlineLink, PrimaryButton, SecondaryButton } from "@/components/Ui";
 import { getPublicSiteOptions, type PublicSiteOption } from "@/lib/access";
 import type { Palette } from "@/theme/tokens";
@@ -111,6 +112,7 @@ export function Landing({
 
   const panelContent = (
     <>
+      <ChemolexLogo height={30} onColor />
       <Text style={styles.panelBrand}>
         TAKALEX <Text style={styles.panelBrandBy}>by Chemolex</Text>
       </Text>
@@ -245,6 +247,7 @@ const makeStyles = (c: Palette) =>
     panelBeside: { flex: 1, justifyContent: "center", paddingHorizontal: 40 },
     panelBrand: {
       color: c.onPrimary,
+      marginTop: 14,
       fontSize: 14,
       fontWeight: "800",
       letterSpacing: 2,

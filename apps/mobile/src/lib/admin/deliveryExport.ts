@@ -118,7 +118,7 @@ export function deliveryRecordHtml(r: DeliveryRow, printedAt: Date): string {
 <html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(recordFileBase(r))}</title>
 <style>
   body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #14231A; margin: 40px; }
-  .brand { color: #1F6B45; font-weight: 800; letter-spacing: 3px; font-size: 13px; }
+  .brand { color: #0D7A2F; font-weight: 800; letter-spacing: 3px; font-size: 13px; }
   h1 { font-size: 22px; margin: 6px 0 2px; }
   .sub { color: #5B6658; font-size: 13px; margin-bottom: 24px; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }

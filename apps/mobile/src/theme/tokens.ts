@@ -1,14 +1,23 @@
 // Design tokens: the one place for colours, spacing, corner radii and the
 // type scale (docs: the "Takalex UI refresh" mockups, 17 Nov 2026), with a
-// light and a dark colour set. Pure TypeScript. Brand colours are provisional
-// until Chemolex's logo colours are confirmed; change them here only.
+// light and a dark colour set. Pure TypeScript. Brand colours are Chemolex's,
+// measured from the logo and chemolex.co.ke (21 Dec 2026): dark green
+// #0D7A2F, blue #074783, website green #5CB640, leaf green #8BBF39. The two
+// light greens are too pale for white text, so they are used for decoration
+// only (brandBright, brandLeaf). Change colours here only.
 
 // Light theme. Every theme has the same keys (Palette).
 export const lightColors = {
-  // Brand
-  primary: "#1F6B45",
-  primaryPressed: "#164F33",
-  primarySoft: "#E7F2EA",
+  // Brand: Chemolex dark green (white text on it 5.5:1)
+  primary: "#0D7A2F",
+  primaryPressed: "#0A6326",
+  primarySoft: "#E5F2E8",
+  // Chemolex blue, for highlights and secondary icons (9.4:1 on white)
+  accent: "#074783",
+  accentSoft: "#E6EEF6",
+  // Decoration only, never text: website green and leaf green
+  brandBright: "#5CB640",
+  brandLeaf: "#8BBF39",
   // Text and icons on a primary-coloured background (buttons, selected chips)
   onPrimary: "#FFFFFF",
   // Surfaces and lines
@@ -30,21 +39,25 @@ export const lightColors = {
   dangerBorder: "#E8C4C4",
   warning: "#8A4B05",
   warningSoft: "#FDF3E3",
-  success: "#1F6B45",
-  successSoft: "#E7F2EA",
+  success: "#0D7A2F",
+  successSoft: "#E5F2E8",
   // The grey status pill's text
   neutralText: "#3F4A3F",
 };
 
 export type Palette = { readonly [K in keyof typeof lightColors]: string };
 
-// Dark theme: deep green-grey surfaces (not pure black), light text, and a
-// brighter brand green with dark text on it, so buttons and links stay
+// Dark theme: deep green-grey surfaces (not pure black), light text, and the
+// Chemolex website green with dark text on it, so buttons and links stay
 // readable. Each text colour passes WCAG AA on the surfaces it is used on.
 export const darkColors: Palette = {
-  primary: "#5BC48F",
-  primaryPressed: "#4AAE7C",
-  primarySoft: "#1D3A2B",
+  primary: "#5CB640",
+  primaryPressed: "#4FA436",
+  primarySoft: "#1B3A24",
+  accent: "#7FB2E5",
+  accentSoft: "#16283B",
+  brandBright: "#5CB640",
+  brandLeaf: "#8BBF39",
   onPrimary: "#06140D",
   background: "#0F1512",
   surface: "#18201B",
@@ -61,8 +74,8 @@ export const darkColors: Palette = {
   dangerBorder: "#6B3330",
   warning: "#F0B866",
   warningSoft: "#3A2E17",
-  success: "#5BC48F",
-  successSoft: "#1D3A2B",
+  success: "#5CB640",
+  successSoft: "#1B3A24",
   neutralText: "#C9D1CB",
 };
 

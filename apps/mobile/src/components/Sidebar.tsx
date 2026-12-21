@@ -6,6 +6,7 @@ import { router, usePathname, type Href } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { ChemolexMark } from "@/components/ChemolexLogo";
 import Feather from "@/components/Feather";
 import type { TabIconName } from "@/components/TabBar";
 import { isCurrentTab } from "@/lib/sidebar";
@@ -24,7 +25,10 @@ export function Sidebar({ heading, items }: { heading: string; items: SidebarIte
 
   return (
     <View accessibilityRole="menu" style={styles.sidebar}>
-      <Text style={[styles.brand, { fontSize: fs(type.label) }]}>TAKALEX</Text>
+      <View style={styles.brandRow}>
+        <ChemolexMark size={20} />
+        <Text style={[styles.brand, { fontSize: fs(type.label) }]}>TAKALEX</Text>
+      </View>
       <Text style={[styles.heading, { fontSize: fs(type.cardTitle) }]}>{heading}</Text>
       <View style={styles.items}>
         {items.map((item) => (
@@ -75,7 +79,8 @@ const makeStyles = (c: Palette) =>
       paddingVertical: 24,
       width: SIDEBAR_WIDTH,
     },
-    brand: { color: c.primary, fontWeight: "800", letterSpacing: 2, paddingHorizontal: 12 },
+    brandRow: { alignItems: "center", flexDirection: "row", gap: 8, paddingHorizontal: 12 },
+    brand: { color: c.primary, fontWeight: "800", letterSpacing: 2 },
     heading: { color: c.text, fontWeight: "700", marginBottom: 20, marginTop: 2, paddingHorizontal: 12 },
     items: { gap: 4 },
     item: {

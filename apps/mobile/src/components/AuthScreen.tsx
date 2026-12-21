@@ -2,12 +2,13 @@ import type { PropsWithChildren } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { ChemolexMark } from "@/components/ChemolexLogo";
 import { radius, space, type, type Palette } from "@/theme/tokens";
 import { useFontSize } from "@/theme/useFontSize";
 import { useThemedStyles } from "@/theme/useTheme";
 
 // The signed-out form screens (sign in, activate, forgot password, request
-// access): the Takalex mark, title and form in one centred card, and the way
+// access): the Chemolex mark with "Takalex by Chemolex", title and form in one centred card, and the way
 // back as a link at the bottom of the screen (mockup 1, 17 Nov 2026).
 // The card is centred when it fits and scrolls when it does not (for example
 // with the keyboard open: KeyboardAvoidingView pads the part it covers,
@@ -32,10 +33,7 @@ export function AuthScreen({
           <View style={styles.middle}>
             <View style={styles.card}>
               <View style={styles.brandRow}>
-                {/* Placeholder mark until Chemolex's logo is supplied. */}
-                <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.mark}>
-                  <Text style={styles.markText}>T</Text>
-                </View>
+                <ChemolexMark size={40} />
                 <View>
                   <Text style={[styles.brandName, { fontSize: fs(18) }]}>Takalex</Text>
                   <Text style={[styles.brandBy, { fontSize: fs(type.caption) }]}>by Chemolex</Text>
@@ -113,15 +111,6 @@ const makeStyles = (c: Palette) =>
       width: "100%",
     },
     brandRow: { alignItems: "center", flexDirection: "row", gap: 10 },
-    mark: {
-      alignItems: "center",
-      backgroundColor: c.primary,
-      borderRadius: radius.lg,
-      height: 40,
-      justifyContent: "center",
-      width: 40,
-    },
-    markText: { color: c.onPrimary, fontSize: 20, fontWeight: "800" },
     brandName: { color: c.text, fontSize: 18, fontWeight: "700", letterSpacing: -0.2 },
     brandBy: { color: c.muted, fontSize: type.caption },
     heading: { gap: space.xxs },

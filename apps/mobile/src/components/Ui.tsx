@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 
+import { ChemolexMark } from "@/components/ChemolexLogo";
 import { OFFLINE_NOTICE } from "@/lib/authResolution";
 import { useAuthStore } from "@/stores/authStore";
 import { radius, space, touch, type, type Palette } from "@/theme/tokens";
@@ -88,7 +89,12 @@ export function Screen({
               <InlineLink label={topLink.label} large onPress={topLink.onPress} />
             </View>
           ) : null}
-          {brand ? <Text style={styles.brand}>TAKALEX</Text> : null}
+          {brand ? (
+            <View style={styles.brandRow}>
+              <ChemolexMark size={20} />
+              <Text style={styles.brand}>TAKALEX</Text>
+            </View>
+          ) : null}
           <OfflineNotice />
           {title ? (
             <Text accessibilityRole="header" style={[styles.title, { fontSize: fs(type.display) }]}>
@@ -411,12 +417,17 @@ const makeStyles = (colors: Palette) =>
     bodyAlone: {
       marginTop: 0,
     },
+    brandRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 10,
+    },
     brand: {
       color: colors.primary,
       fontSize: 13,
       fontWeight: "800",
       letterSpacing: 2,
-      marginBottom: 10,
     },
     offline: {
       alignSelf: "flex-start",
