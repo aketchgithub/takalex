@@ -10,7 +10,7 @@ import {
   listFileName,
   recordFileName,
 } from "./deliveryExport.ts";
-import { columnName, crc32, excelDateTime, sheetName, utf8, zipStore } from "./xlsx.ts";
+import { columnName, crc32, excelDateTime, sheetName, utf8, zipStore } from "../export/xlsx.ts";
 
 const approved: DeliveryRow = {
   id: "0f1e2d3c-4b5a-6978-8899-aabbccddeeff",

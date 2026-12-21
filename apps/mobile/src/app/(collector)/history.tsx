@@ -3,10 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { DeliveryRow, ListCard } from "@/components/DeliveryList";
+import { GroupSummary } from "@/components/GroupSummary";
 import { SectionHeading } from "@/components/ReviewUi";
+import { Segmented } from "@/components/Segmented";
 import { DELIVERY_TONES } from "@/components/StatusBadge";
 import { InlineLink, Message, Screen, SecondaryButton, useUiStyles } from "@/components/Ui";
-import { cachedMaterialNames } from "@/lib/collectorContext";
+import { cachedMaterialNames, loadCollectorContext } from "@/lib/collectorContext";
 import { deliveryDetail, deliveryPillLabel, deliveryTitle, friendlyDateTime } from "@/lib/collectorView";
 import { listMyDeliveries } from "@/lib/deliveries";
 import { confirmAction } from "@/lib/dialogs";
@@ -26,9 +28,16 @@ type ServerState =
   | { status: "error"; message: string }
   | { status: "ready"; deliveries: ServerDelivery[] };
 
+type HistoryView = "deliveries" | "summary";
+
 export default function DeliveryHistoryScreen() {
   const ui = useUiStyles();
-  const userId = useAuthStore((state) => state.profile?.id ?? null);
+  const profile = useAuthStore((state) => state.profile);
+  const userId = profile?.id ?? null;
+  // My deliveries (this account, works offline) or Group summary (the
+  // whole group, change 7).
+  const [view, setView] = useState<HistoryView>("deliveries");
+  const [siteName, setSiteName] = useState<string | null>(null);
   const waiting = useWaitingDeliveries();
   const [server, setServer] = useState<ServerState>({ status: "loading" });
   const [serverVersion, setServerVersion] = useState(0);
@@ -78,6 +87,20 @@ export default function DeliveryHistoryScreen() {
     };
   }, [userId, waiting.rows.length]);
 
+  // The group's name for the summary (cached, so it also shows offline).
+  useEffect(() => {
+    if (!profile) return;
+    let active = true;
+    loadCollectorContext(profile)
+      .then((context) => {
+        if (active) setSiteName(context.site?.name ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [profile]);
+
   const serverStatusById = useMemo(() => {
     const map = new Map<string, DeliveryStatus>();
     if (server.status === "ready") {
@@ -119,73 +142,92 @@ export default function DeliveryHistoryScreen() {
   };
 
   return (
-    <Screen align="top" title="History" subtitle="Your deliveries, newest first.">
-      {actionError ? <Message tone="error">{actionError}</Message> : null}
-      {waiting.error ? <Message tone="error">{waiting.error}</Message> : null}
+    <Screen
+      align="top"
+      title="History"
+      subtitle={view === "deliveries" ? "Your deliveries, newest first." : "Totals by month and material, for your group or just you."}
+    >
+      <Segmented
+        name="Show"
+        onChange={setView}
+        options={[
+          { value: "deliveries", label: "My deliveries" },
+          { value: "summary", label: "Group summary" },
+        ]}
+        value={view}
+      />
+      {view === "summary" ? (
+        <GroupSummary siteName={siteName} />
+      ) : (
+        <>
+          {actionError ? <Message tone="error">{actionError}</Message> : null}
+          {waiting.error ? <Message tone="error">{waiting.error}</Message> : null}
 
-      {waiting.rows.length > 0 ? (
-        <View style={ui.section}>
-          <SectionHeading note="Saved here and not on Takalex yet.">On this phone</SectionHeading>
-          <ListCard>
-            {waiting.rows.map((row) => {
-              const status = localRowStatus(
-                row,
-                row.collectionId ? serverStatusById.get(row.collectionId) : undefined,
-              );
-              const busy = busyId === row.clientRecordId;
-              const failed = row.syncState === "failed";
-              return (
-                <DeliveryRow
-                  key={row.clientRecordId}
-                  title={deliveryTitle(names.get(row.materialCode) ?? row.materialCode, row.reportedWeightKg)}
-                  detail={`Saved ${friendlyDateTime(row.createdAt, now)}`}
-                  badge={failed ? { label: "Upload failed", tone: "red" } : { label: "Waiting to upload", tone: "grey" }}
-                >
-                  {failed ? <Message tone={status.tone}>{status.text}</Message> : null}
-                  {!failed && row.lastError ? <Text style={ui.meta}>{row.lastError}</Text> : null}
-                  {failed ? (
-                    <View style={styles.actions}>
-                      <SecondaryButton label="Retry" loading={busy} onPress={() => void retry(row)} />
-                      <SecondaryButton
-                        label="Discard"
-                        tone="danger"
-                        disabled={busy}
-                        onPress={() => confirmDiscard(row)}
-                      />
-                    </View>
-                  ) : null}
-                </DeliveryRow>
-              );
-            })}
-          </ListCard>
-        </View>
-      ) : null}
+          {waiting.rows.length > 0 ? (
+            <View style={ui.section}>
+              <SectionHeading note="Saved here and not on Takalex yet.">On this phone</SectionHeading>
+              <ListCard>
+                {waiting.rows.map((row) => {
+                  const status = localRowStatus(
+                    row,
+                    row.collectionId ? serverStatusById.get(row.collectionId) : undefined,
+                  );
+                  const busy = busyId === row.clientRecordId;
+                  const failed = row.syncState === "failed";
+                  return (
+                    <DeliveryRow
+                      key={row.clientRecordId}
+                      title={deliveryTitle(names.get(row.materialCode) ?? row.materialCode, row.reportedWeightKg)}
+                      detail={`Saved ${friendlyDateTime(row.createdAt, now)}`}
+                      badge={failed ? { label: "Upload failed", tone: "red" } : { label: "Waiting to upload", tone: "grey" }}
+                    >
+                      {failed ? <Message tone={status.tone}>{status.text}</Message> : null}
+                      {!failed && row.lastError ? <Text style={ui.meta}>{row.lastError}</Text> : null}
+                      {failed ? (
+                        <View style={styles.actions}>
+                          <SecondaryButton label="Retry" loading={busy} onPress={() => void retry(row)} />
+                          <SecondaryButton
+                            label="Discard"
+                            tone="danger"
+                            disabled={busy}
+                            onPress={() => confirmDiscard(row)}
+                          />
+                        </View>
+                      ) : null}
+                    </DeliveryRow>
+                  );
+                })}
+              </ListCard>
+            </View>
+          ) : null}
 
-      <View style={ui.section}>
-        <SectionHeading>Sent to Takalex</SectionHeading>
-        {server.status === "loading" ? <Message>Loading your deliveries…</Message> : null}
-        {server.status === "error" ? (
-          <>
-            <Message tone="error">{server.message}</Message>
-            <InlineLink label="Try again" onPress={reloadServer} />
-          </>
-        ) : null}
-        {server.status === "ready" && serverRows.length === 0 ? (
-          <Message>No deliveries yet.</Message>
-        ) : null}
-        {serverRows.length > 0 ? (
-          <ListCard>
-            {serverRows.map((delivery) => (
-              <DeliveryRow
-                key={delivery.id}
-                title={deliveryTitle(delivery.materialName ?? delivery.materialCode, delivery.reportedWeightKg)}
-                detail={deliveryDetail(delivery, now)}
-                badge={{ label: deliveryPillLabel(delivery.status), tone: DELIVERY_TONES[delivery.status] }}
-              />
-            ))}
-          </ListCard>
-        ) : null}
-      </View>
+          <View style={ui.section}>
+            <SectionHeading>Sent to Takalex</SectionHeading>
+            {server.status === "loading" ? <Message>Loading your deliveries…</Message> : null}
+            {server.status === "error" ? (
+              <>
+                <Message tone="error">{server.message}</Message>
+                <InlineLink label="Try again" onPress={reloadServer} />
+              </>
+            ) : null}
+            {server.status === "ready" && serverRows.length === 0 ? (
+              <Message>No deliveries yet.</Message>
+            ) : null}
+            {serverRows.length > 0 ? (
+              <ListCard>
+                {serverRows.map((delivery) => (
+                  <DeliveryRow
+                    key={delivery.id}
+                    title={deliveryTitle(delivery.materialName ?? delivery.materialCode, delivery.reportedWeightKg)}
+                    detail={deliveryDetail(delivery, now)}
+                    badge={{ label: deliveryPillLabel(delivery.status), tone: DELIVERY_TONES[delivery.status] }}
+                  />
+                ))}
+              </ListCard>
+            ) : null}
+          </View>
+        </>
+      )}
     </Screen>
   );
 }

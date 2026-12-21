@@ -4,7 +4,7 @@
 // window). Pure TypeScript, tested by deliveryExport.test.ts.
 
 import { nairobiDateTime, STATUS_LABELS, type DateRange, type DeliveryRow } from "./dashboardModel.ts";
-import { buildXlsx, type Cell, type Sheet } from "./xlsx.ts";
+import { buildXlsx, type Cell, type Sheet } from "../export/xlsx.ts";
 
 const COLUMNS: Sheet["columns"] = [
   { header: "Submitted (Nairobi time)", width: 22, format: "dateTime" },
