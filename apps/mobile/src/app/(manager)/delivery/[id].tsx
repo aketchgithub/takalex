@@ -7,6 +7,7 @@ import { DeliveryStatusRow } from "@/components/StatusBadge";
 import { Field, InlineLink, Message, PrimaryButton, Screen, SecondaryButton, uiStylesOf, useUiStyles } from "@/components/Ui";
 import { friendlyDateTime } from "@/lib/collectorView";
 import { confirmAction, showNotice } from "@/lib/dialogs";
+import { PHOTO_KIND_LABELS } from "@/lib/outbox/photoSlots";
 import { formatKg } from "@/lib/outbox/presentation";
 import {
   fetchVerifiableMaterials,
@@ -107,7 +108,7 @@ function DeliveryContent({ id }: { id: string }) {
   const delivery = detail.delivery;
   return (
     <Screen align="top" brand={false} title={collectorLabel(delivery.collectorName)} subtitle={delivery.siteName ?? "Unknown site"}>
-      <EvidencePhoto delivery={delivery} now={now} />
+      <EvidencePhotos delivery={delivery} now={now} />
 
       <Card>
         <DeliveryStatusRow status={delivery.status} rejectionReason={delivery.rejectionReason} />
@@ -123,7 +124,7 @@ function DeliveryContent({ id }: { id: string }) {
           <Row label="Material" value={delivery.materialName ?? delivery.materialCode} />
           <Row label="Weight" value={formatKg(delivery.reportedWeightKg)} />
           <Row
-            label="Photo taken"
+            label="Load photo taken"
             value={delivery.capturedAt ? friendlyDateTime(delivery.capturedAt, now) : "Not recorded"}
           />
           <Row
@@ -143,20 +144,34 @@ function DeliveryContent({ id }: { id: string }) {
   );
 }
 
-function EvidencePhoto({ delivery, now }: { delivery: DeliveryDetail; now: Date }) {
+// Every photo of the delivery, whole load first, each with its label.
+function EvidencePhotos({ delivery, now }: { delivery: DeliveryDetail; now: Date }) {
+  const ui = useUiStyles();
+  const count = delivery.evidence.length;
+  return (
+    <View style={ui.section}>
+      <SectionHeading note={count > 1 ? `${count} photos` : undefined}>{count > 1 ? "Photos" : "Photo"}</SectionHeading>
+      {count === 0 ? <Message>Waiting for the collector’s photo to upload.</Message> : null}
+      {delivery.evidence.map((photo) => (
+        <EvidencePhoto key={photo.storagePath} now={now} photo={photo} />
+      ))}
+    </View>
+  );
+}
+
+function EvidencePhoto({ photo, now }: { photo: DeliveryDetail["evidence"][number]; now: Date }) {
   const c = useColors();
   const ui = useUiStyles();
   const styles = useThemedStyles(makeStyles);
-  const photo = delivery.evidence[0] ?? null;
-  const storagePath = photo?.storagePath ?? null;
+  const storagePath = photo.storagePath;
+  const label = PHOTO_KIND_LABELS[photo.kind];
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(storagePath !== null);
+  const [loading, setLoading] = useState(true);
   // Bumped by "Reload photo": signs a fresh short-lived URL.
   const [signVersion, setSignVersion] = useState(0);
 
   useEffect(() => {
-    if (!storagePath) return;
     let active = true;
     signEvidenceUrl(storagePath)
       .then((signed) => {
@@ -181,33 +196,26 @@ function EvidencePhoto({ delivery, now }: { delivery: DeliveryDetail; now: Date 
   };
 
   return (
-    <View style={ui.section}>
-      <SectionHeading
-        note={photo?.capturedAt ? `Taken ${friendlyDateTime(photo.capturedAt, now)} (device-reported)` : undefined}
-      >
-        Photo
-      </SectionHeading>
-      {!photo ? (
-        <Message>Waiting for the collector’s photo to upload.</Message>
+    <View style={styles.photoBlock}>
+      <Text style={styles.photoLabel}>{label}</Text>
+      {photo.capturedAt ? (
+        <Text style={ui.meta}>Taken {friendlyDateTime(photo.capturedAt, now)} (device-reported)</Text>
       ) : null}
       {loading ? <ActivityIndicator color={c.primary} /> : null}
       {error ? <Message tone="error">{error}</Message> : null}
       {url && !loading ? (
         <Image
-          accessibilityLabel="Delivery photo"
+          accessibilityLabel={`Delivery photo: ${label}`}
           resizeMode="contain"
           source={{ uri: url }}
-          style={styles.photo}
+          style={photo.kind === "load" ? styles.photo : styles.photoSmall}
           onError={() => {
             setUrl(null);
             setError("The photo could not be shown (the link may have expired).");
           }}
         />
       ) : null}
-      {photo ? <InlineLink label="Reload photo" onPress={load} /> : null}
-      {delivery.evidence.length > 1 ? (
-        <Text style={ui.meta}>{delivery.evidence.length} photos were uploaded; the first is shown.</Text>
-      ) : null}
+      <InlineLink label="Reload photo" onPress={load} />
     </View>
   );
 }
@@ -451,6 +459,14 @@ const makeStyles = (c: Palette) =>
       borderRadius: 12,
       width: "100%",
     },
+    photoSmall: {
+      aspectRatio: 4 / 3,
+      backgroundColor: c.track,
+      borderRadius: 12,
+      width: "100%",
+    },
+    photoBlock: { gap: 6 },
+    photoLabel: { color: c.text, fontSize: 15, fontWeight: "700" },
     lineHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
     label: uiStylesOf(c).fieldLabel,
     chips: uiStylesOf(c).chipRow,

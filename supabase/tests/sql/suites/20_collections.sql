@@ -1167,11 +1167,11 @@ BEGIN
   v_dir := t.id('c1') || '/' || v_rec || '/';
   v_name := gen_random_uuid() || '.jpg';
 
-  -- column grants: exactly these four, nothing else; no UPDATE
+  -- column grants: exactly these five (kind since 019), nothing else; no UPDATE
   FOR col IN SELECT attname FROM pg_attribute
              WHERE attrelid = 'public.collection_evidence'::regclass AND attnum > 0 AND NOT attisdropped LOOP
     ASSERT has_column_privilege('authenticated', 'public.collection_evidence', col, 'INSERT')
-           = (col = ANY (ARRAY['collection_id', 'storage_path', 'content_type', 'captured_at'])),
+           = (col = ANY (ARRAY['collection_id', 'storage_path', 'content_type', 'captured_at', 'kind'])),
       'authenticated INSERT on evidence.' || col;
     ASSERT NOT has_column_privilege('authenticated', 'public.collection_evidence', col, 'UPDATE'),
       'authenticated UPDATE on evidence.' || col;
@@ -1261,8 +1261,9 @@ BEGIN
   PERFORM t.as_user(t.id('c1'));
   INSERT INTO public.collection_evidence (collection_id, storage_path, content_type, captured_at)
   VALUES (v_id, v_ok1, 'image/jpeg', '2000-01-01');
-  INSERT INTO public.collection_evidence (collection_id, storage_path, content_type)
-  VALUES (v_id, v_ok2, 'image/jpeg');
+  -- (one photo per kind since 019: the second is the scale reading)
+  INSERT INTO public.collection_evidence (collection_id, storage_path, content_type, kind)
+  VALUES (v_id, v_ok2, 'image/jpeg', 'scale');
   PERFORM t.become('postgres');
   SELECT * INTO STRICT r FROM public.collection_evidence WHERE storage_path = v_ok1;
   ASSERT r.uploaded_at = now(), 'uploaded_at is server-set';
@@ -1270,8 +1271,8 @@ BEGIN
   ASSERT (SELECT count(*) FROM public.collection_evidence WHERE collection_id = v_id) = 2;
 
   -- the trigger forces uploaded_at even for an owner insert
-  INSERT INTO public.collection_evidence (collection_id, storage_path, content_type, uploaded_at)
-  VALUES (v_id, 'owner/' || gen_random_uuid() || '.jpg', 'image/jpeg', '2000-01-01')
+  INSERT INTO public.collection_evidence (collection_id, storage_path, content_type, uploaded_at, kind)
+  VALUES (v_id, 'owner/' || gen_random_uuid() || '.jpg', 'image/jpeg', '2000-01-01', 'closeup')
   RETURNING * INTO r;
   ASSERT r.uploaded_at = now(), 'owner-supplied uploaded_at kept';
 
@@ -1329,5 +1330,5 @@ BEGIN
   SELECT count(*) INTO n FROM public.collection_evidence WHERE collection_id = v_id;
   ASSERT n = 3, 'evidence rows for col_ev: ' || n;
   ASSERT NOT EXISTS (SELECT 1 FROM public.collection_evidence WHERE collection_id = v_off);
-  PERFORM t.pass('evidence insert: 4 client columns, server-set uploaded_at (even for owner), exact {uid}/{client_record_id}/{uuid}.jpg path with a stored collection-evidence object, image/jpeg, own pending collection, active collector only');
+  PERFORM t.pass('evidence insert: 5 client columns, server-set uploaded_at (even for owner), exact {uid}/{client_record_id}/{uuid}.jpg path with a stored collection-evidence object, image/jpeg, own pending collection, active collector only');
 END $$;

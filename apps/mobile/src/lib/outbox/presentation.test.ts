@@ -36,6 +36,7 @@ function row(overrides: Partial<OutboxRow> = {}): OutboxRow {
     deviceAccuracyM: null,
     photoUuid: PHOTO,
     photoPath: `outbox/${PHOTO}.jpg`,
+    extraPhotos: [],
     syncState: "pending",
     syncStep: "record",
     collectionId: null,

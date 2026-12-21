@@ -33,6 +33,7 @@ function makeRow(overrides: Partial<OutboxRow> = {}): OutboxRow {
     deviceAccuracyM: 12,
     photoUuid: `bbbbbbbb-bbbb-4bbb-8bbb-${n}`,
     photoPath: `outbox/bbbbbbbb-bbbb-4bbb-8bbb-${n}.jpg`,
+    extraPhotos: [],
     syncState: "pending",
     syncStep: "record",
     collectionId: null,
@@ -127,8 +128,9 @@ class FakeDevice {
   private tick = 0;
 
   add(row: OutboxRow): OutboxRow {
-    this.rows.set(row.clientRecordId, { ...row });
+    this.rows.set(row.clientRecordId, { ...row, extraPhotos: row.extraPhotos.map((extra) => ({ ...extra })) });
     if (row.photoPath) this.photos.add(row.photoPath);
+    for (const extra of row.extraPhotos) if (extra.photoPath) this.photos.add(extra.photoPath);
     return row;
   }
 
@@ -151,7 +153,9 @@ class FakeDevice {
   // engine filters by user itself.
   store: SyncDeps["store"] = {
     listSyncable: async () =>
-      [...this.rows.values()].filter((r) => r.syncState === "pending").map((r) => ({ ...r })),
+      [...this.rows.values()]
+        .filter((r) => r.syncState === "pending")
+        .map((r) => ({ ...r, extraPhotos: r.extraPhotos.map((extra) => ({ ...extra })) })),
     recordAttempt: async (id, at) =>
       this.patch(id, { attemptCount: this.get(id).attemptCount + 1, lastAttemptAt: at }, at),
     saveProgress: async (id, progress, at) => this.patch(id, progress, at),
@@ -159,7 +163,18 @@ class FakeDevice {
     markFailed: async (id, reason, at) => this.patch(id, { syncState: "failed", lastError: reason }, at),
     markSynced: async (id, at) =>
       this.patch(id, { syncState: "synced", syncStep: "done", lastError: null, syncedAt: at }, at),
-    clearPhotoPath: async (id, at) => this.patch(id, { photoPath: null }, at),
+    saveExtraPhotoState: async (id, kind, state, at) =>
+      this.patch(
+        id,
+        { extraPhotos: this.get(id).extraPhotos.map((extra) => (extra.kind === kind ? { ...extra, state } : extra)) },
+        at,
+      ),
+    clearPhotoPaths: async (id, at) =>
+      this.patch(
+        id,
+        { photoPath: null, extraPhotos: this.get(id).extraPhotos.map((extra) => ({ ...extra, photoPath: null })) },
+        at,
+      ),
   };
 
   files: SyncDeps["files"] = {
@@ -168,7 +183,9 @@ class FakeDevice {
       return new ArrayBuffer(1024);
     },
     remove: async (path) => {
-      const owner = [...this.rows.values()].find((r) => r.photoPath === path);
+      const owner = [...this.rows.values()].find(
+        (r) => r.photoPath === path || r.extraPhotos.some((extra) => extra.photoPath === path),
+      );
       this.deletions.push({ path, stateAtDeletion: owner?.syncState ?? "unknown" });
       this.photos.delete(path);
     },
@@ -234,8 +251,9 @@ describe("syncOutbox", () => {
     assert.equal(sent.reported_weight_kg, "12.50");
 
     const evidence = [...server.evidence.values()][0];
-    assert.deepEqual(Object.keys(evidence).sort(), ["captured_at", "collection_id", "content_type", "storage_path"]);
+    assert.deepEqual(Object.keys(evidence).sort(), ["captured_at", "collection_id", "content_type", "kind", "storage_path"]);
     assert.equal(evidence.content_type, "image/jpeg");
+    assert.equal(evidence.kind, "load");
     assert.equal(device.get(row.clientRecordId).attemptCount, 1);
   });
 
@@ -488,5 +506,126 @@ describe("singleFlight", () => {
     assert.equal(await second, 2);
     assert.equal(runs, 2);
     assert.equal(maxActive, 1);
+  });
+});
+
+describe("syncOutbox with optional photos (change 5)", () => {
+  const SCALE = "cccccccc-cccc-4ccc-8ccc-000000000001";
+  const CLOSE = "dddddddd-dddd-4ddd-8ddd-000000000001";
+  function withExtras(overrides: Partial<OutboxRow> = {}): OutboxRow {
+    return makeRow({
+      extraPhotos: [
+        { kind: "scale", photoUuid: SCALE, photoPath: `outbox/${SCALE}.jpg`, state: "waiting" },
+        { kind: "closeup", photoUuid: CLOSE, photoPath: `outbox/${CLOSE}.jpg`, state: "waiting" },
+      ],
+      ...overrides,
+    });
+  }
+
+  it("uploads and attaches the load photo first, then the scale and close-up photos, then deletes all three", async () => {
+    const { server, device, deps } = setup();
+    const row = device.add(withExtras());
+
+    const summary = await syncOutbox(deps(), ME);
+
+    assert.deepEqual(summary, { status: "done", synced: [row.clientRecordId], retrying: [], failed: [] });
+    assert.deepEqual(server.calls, [
+      "insertCollection",
+      "findCollectionId",
+      "uploadPhoto",
+      "uploadPhoto",
+      "uploadPhoto",
+      "insertEvidence",
+      "insertEvidence",
+      "insertEvidence",
+    ]);
+    const kinds = [...server.evidence.values()].map((e) => e.kind);
+    assert.deepEqual(kinds, ["load", "scale", "closeup"]);
+    assert.ok(server.objects.has(`${ME}/${row.clientRecordId}/${SCALE}.jpg`));
+    assert.ok(server.objects.has(`${ME}/${row.clientRecordId}/${CLOSE}.jpg`));
+    const local = device.get(row.clientRecordId);
+    assert.equal(local.syncState, "synced");
+    assert.equal(local.photoPath, null);
+    assert.ok(local.extraPhotos.every((extra) => extra.photoPath === null && extra.state === "uploaded"));
+    assert.equal(device.photos.size, 0);
+    assert.ok(device.deletions.every((d) => d.stateAtDeletion === "synced"));
+  });
+
+  it("skips an optional photo whose file is gone and still syncs the delivery", async () => {
+    const { server, device, deps } = setup();
+    const row = device.add(withExtras());
+    device.photos.delete(`outbox/${SCALE}.jpg`);
+
+    const summary = await syncOutbox(deps(), ME);
+
+    assert.deepEqual(summary, { status: "done", synced: [row.clientRecordId], retrying: [], failed: [] });
+    assert.deepEqual([...server.evidence.values()].map((e) => e.kind), ["load", "closeup"]);
+    assert.equal(device.get(row.clientRecordId).extraPhotos.find((e) => e.kind === "scale")?.state, "skipped");
+  });
+
+  it("resumes after a failed optional upload without uploading the others twice or losing any", async () => {
+    const { server, device, deps } = setup();
+    const row = device.add(withExtras());
+    // load ok, scale ok, close-up fails (network)
+    server.failures.uploadPhoto = [];
+    let uploads = 0;
+    const remote = server.remote(ME);
+    const flaky: SyncDeps = {
+      ...deps(),
+      remote: {
+        ...remote,
+        uploadPhoto: async (path, body) => {
+          uploads += 1;
+          if (uploads === 3) return { error: NETWORK };
+          return remote.uploadPhoto(path, body);
+        },
+      },
+    };
+
+    const first = await syncOutbox(flaky, ME);
+    assert.equal(first.status === "done" && first.retrying[0], row.clientRecordId);
+    const afterFirst = device.get(row.clientRecordId);
+    assert.equal(afterFirst.syncStep, "photo");
+    assert.equal(afterFirst.extraPhotos.find((e) => e.kind === "scale")?.state, "uploaded");
+    assert.equal(afterFirst.extraPhotos.find((e) => e.kind === "closeup")?.state, "waiting");
+    assert.match(afterFirst.lastError ?? "", /^Uploading the photo: /);
+
+    const second = await syncOutbox(deps(), ME);
+    assert.deepEqual(second, { status: "done", synced: [row.clientRecordId], retrying: [], failed: [] });
+    // second run: the load photo again (duplicate = fine), not the scale photo, then the close-up
+    assert.equal(server.objects.size, 3);
+    assert.deepEqual([...server.evidence.values()].map((e) => e.kind), ["load", "scale", "closeup"]);
+  });
+
+  it("resuming at the evidence step only attaches optional photos that were uploaded", async () => {
+    const { server, device, deps } = setup();
+    const row = device.add(withExtras());
+    server.failures.insertEvidence = [NETWORK];
+
+    const first = await syncOutbox(deps(), ME);
+    assert.equal(first.status === "done" && first.retrying[0], row.clientRecordId);
+    assert.equal(device.get(row.clientRecordId).syncStep, "evidence");
+
+    const second = await syncOutbox(deps(), ME);
+    assert.deepEqual(second, { status: "done", synced: [row.clientRecordId], retrying: [], failed: [] });
+    assert.deepEqual([...server.evidence.values()].map((e) => e.kind), ["load", "scale", "closeup"]);
+  });
+
+  it("still fails permanently when the load photo itself is missing", async () => {
+    const { device, deps } = setup();
+    const row = device.add(withExtras());
+    device.photos.delete(row.photoPath ?? "");
+
+    const summary = await syncOutbox(deps(), ME);
+
+    assert.deepEqual(summary, { status: "done", synced: [], retrying: [], failed: [row.clientRecordId] });
+    assert.match(device.get(row.clientRecordId).lastError ?? "", /The photo is no longer on this device/);
+  });
+
+  it("syncs deliveries saved before change 5 (no optional photos) exactly as before", async () => {
+    const { server, device, deps } = setup();
+    const row = device.add(makeRow());
+    await syncOutbox(deps(), ME);
+    assertFullySynced(server, device, row);
   });
 });

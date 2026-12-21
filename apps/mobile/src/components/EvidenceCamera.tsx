@@ -14,10 +14,13 @@ export function EvidenceCamera({
   visible,
   onCaptured,
   onCancel,
+  title = "Photograph the delivery",
 }: {
   visible: boolean;
   onCaptured: (photo: CapturedPhoto) => void;
   onCancel: () => void;
+  // Which photo is being taken, e.g. "Photograph the scale reading".
+  title?: string;
 }) {
   const c = useColors();
   const styles = useThemedStyles(makeStyles);
@@ -33,6 +36,8 @@ export function EvidenceCamera({
     setError(null);
     try {
       const picture = await camera.current.takePictureAsync({ quality: 0.8 });
+      // The camera closes now; the next opening waits for a fresh "ready".
+      setReady(false);
       onCaptured({
         uri: picture.uri,
         width: picture.width,
@@ -97,20 +102,26 @@ export function EvidenceCamera({
     );
   }
 
+  // "Ready" is reset when the camera closes, not when it opens: when the
+  // camera is opened again it can report ready before the opening animation
+  // finishes, and resetting it then left the shutter disabled (seen when
+  // taking a second photo, change 5).
+  const cancel = () => {
+    setReady(false);
+    onCancel();
+  };
+
   return (
     <Modal
       visible={visible}
       animationType="slide"
-      onRequestClose={onCancel}
-      onShow={() => {
-        setReady(false);
-        setError(null);
-      }}
+      onRequestClose={cancel}
+      onShow={() => setError(null)}
     >
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.title}>Photograph the delivery</Text>
-          <CameraButton label="Cancel" onPress={onCancel} />
+          <Text style={styles.title}>{title}</Text>
+          <CameraButton label="Cancel" onPress={cancel} />
         </View>
         {body}
       </SafeAreaView>

@@ -5,8 +5,28 @@
 //          failure (last_error says why).
 // failed:  a permanent failure (validation, permission). Kept, never retried
 //          automatically, with a readable reason in last_error.
-// synced:  record, photo and evidence row are all on the server.
+// synced:  record, photos and evidence rows are all on the server.
 export type SyncState = "pending" | "failed" | "synced";
+
+// Delivery photos (change 5, migration 019): one required photo of the
+// whole load (photoUuid / photoPath on the row) and up to two optional ones.
+export type PhotoKind = "load" | "scale" | "closeup";
+export type ExtraPhotoKind = Exclude<PhotoKind, "load">;
+
+// waiting:  not uploaded yet.
+// uploaded: the file is in storage; its evidence row comes next.
+// skipped:  the file was gone before upload. An optional photo never stops
+//           a delivery, so it is left out.
+export type ExtraPhotoState = "waiting" | "uploaded" | "skipped";
+
+export type ExtraPhoto = {
+  kind: ExtraPhotoKind;
+  photoUuid: string;
+  // Relative to the document directory, like photoPath. NULL once deleted
+  // after sync.
+  photoPath: string | null;
+  state: ExtraPhotoState;
+};
 
 // The next step to run. Every step is idempotent, so repeating one after a
 // crash is safe; the step only avoids repeating work that already succeeded.
@@ -28,7 +48,11 @@ export type OutboxRow = {
   photoUuid: string;
   // Relative to the app's document directory (e.g. "outbox/<uuid>.jpg"), so
   // it survives a change of the container path. NULL once deleted after sync.
+  // This is the required photo of the whole load.
   photoPath: string | null;
+  // The optional scale and close-up photos (none for deliveries saved before
+  // change 5).
+  extraPhotos: ExtraPhoto[];
   syncState: SyncState;
   syncStep: SyncStep;
   collectionId: string | null;
@@ -74,6 +98,7 @@ export type EvidenceInsert = {
   storage_path: string;
   content_type: "image/jpeg";
   captured_at: string;
+  kind: PhotoKind;
 };
 
 export type OutboxStore = {
@@ -88,7 +113,9 @@ export type OutboxStore = {
   markRetryable(clientRecordId: string, reason: string, at: string): Promise<void>;
   markFailed(clientRecordId: string, reason: string, at: string): Promise<void>;
   markSynced(clientRecordId: string, at: string): Promise<void>;
-  clearPhotoPath(clientRecordId: string, at: string): Promise<void>;
+  saveExtraPhotoState(clientRecordId: string, kind: ExtraPhotoKind, state: ExtraPhotoState, at: string): Promise<void>;
+  // Forgets every photo file of the row (load and optional) once deleted.
+  clearPhotoPaths(clientRecordId: string, at: string): Promise<void>;
 };
 
 export type OutboxRemote = {

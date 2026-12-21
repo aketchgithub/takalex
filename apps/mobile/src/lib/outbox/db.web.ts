@@ -5,7 +5,7 @@
 // anything that would save or change a delivery refuses with a clear message.
 // Keep the exports and their types identical to db.ts.
 
-import type { OutboxRow, OutboxStore, SyncState } from "@/lib/outbox/types";
+import type { ExtraPhotoKind, OutboxRow, OutboxStore, SyncState } from "@/lib/outbox/types";
 
 export type NewOutboxRow = Pick<
   OutboxRow,
@@ -20,7 +20,7 @@ export type NewOutboxRow = Pick<
   | "deviceAccuracyM"
   | "photoUuid"
   | "photoPath"
->;
+> & { extraPhotos: { kind: ExtraPhotoKind; photoUuid: string; photoPath: string }[] };
 
 const PHONE_ONLY = "Recording deliveries is only available in the Takalex phone app.";
 
@@ -47,7 +47,7 @@ export async function retryFailedRow(_userId: string, _clientRecordId: string, _
 export async function deleteFailedRow(
   _userId: string,
   _clientRecordId: string,
-): Promise<{ photoPath: string | null } | null> {
+): Promise<{ photoPaths: string[] } | null> {
   return null;
 }
 
@@ -68,5 +68,6 @@ export const sqliteOutboxStore: OutboxStore = {
   markRetryable: refuse,
   markFailed: refuse,
   markSynced: refuse,
-  clearPhotoPath: refuse,
+  saveExtraPhotoState: refuse,
+  clearPhotoPaths: refuse,
 };

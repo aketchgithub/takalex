@@ -13,7 +13,9 @@
 
 import { z } from "zod";
 
+import { sortByPhotoKind } from "@/lib/outbox/photoSlots";
 import type { DeliveryStatus } from "@/lib/outbox/presentation";
+import type { PhotoKind } from "@/lib/outbox/types";
 import { supabase } from "@/lib/supabase";
 
 import { reviewErrorMessage, type RpcBreakdownItem, type VerifiableMaterial } from "./model";
@@ -63,7 +65,8 @@ export type DeliveryDetail = ManagerDelivery & {
   verifiedWeightKg: number | null;
   verifiedAt: string | null;
   rejectionReason: string | null;
-  evidence: { storagePath: string; capturedAt: string | null; uploadedAt: string }[];
+  // Whole load first, then the scale reading and the close-up (019).
+  evidence: { storagePath: string; capturedAt: string | null; uploadedAt: string; kind: PhotoKind }[];
 };
 
 const BASE_COLUMNS =
@@ -215,14 +218,21 @@ const detailRow = baseRow.extend({
   verified_at: z.string().nullable(),
   rejection_reason: z.string().nullable(),
   evidence: z
-    .array(z.object({ storage_path: z.string(), captured_at: z.string().nullable(), uploaded_at: z.string() }))
+    .array(
+      z.object({
+        storage_path: z.string(),
+        captured_at: z.string().nullable(),
+        uploaded_at: z.string(),
+        kind: z.enum(["load", "scale", "closeup"]),
+      }),
+    )
     .nullable(),
 });
 
 const DETAIL_COLUMNS =
   `${BASE_COLUMNS}, captured_at, device_latitude, device_longitude, device_accuracy_m, ` +
   "verified_weight_kg, verified_at, rejection_reason, " +
-  "evidence:collection_evidence!collection_evidence_collection_id_fkey(storage_path, captured_at, uploaded_at)";
+  "evidence:collection_evidence!collection_evidence_collection_id_fkey(storage_path, captured_at, uploaded_at, kind)";
 
 // One delivery, or null if it does not exist or RLS hides it.
 export async function getDeliveryDetail(id: string): Promise<DeliveryDetail | null> {
@@ -252,9 +262,14 @@ export async function getDeliveryDetail(id: string): Promise<DeliveryDetail | nu
     verifiedWeightKg: row.verified_weight_kg,
     verifiedAt: row.verified_at,
     rejectionReason: row.rejection_reason,
-    evidence: (row.evidence ?? [])
-      .map((e) => ({ storagePath: e.storage_path, capturedAt: e.captured_at, uploadedAt: e.uploaded_at }))
-      .sort((a, b) => a.uploadedAt.localeCompare(b.uploadedAt)),
+    evidence: sortByPhotoKind(
+      (row.evidence ?? []).map((e) => ({
+        storagePath: e.storage_path,
+        capturedAt: e.captured_at,
+        uploadedAt: e.uploaded_at,
+        kind: e.kind,
+      })),
+    ),
   };
 }
 

@@ -8,6 +8,8 @@ import { Field, InlineLink, Message, PrimaryButton, Screen, type ScreenScrollVie
 import { loadCollectorContext, type CollectorContext } from "@/lib/collectorContext";
 import { getOutboxRow, saveSubmission } from "@/lib/outbox";
 import { deleteTemporaryPhoto } from "@/lib/outbox/photo";
+import { PHOTO_SLOTS, submissionPhotos, type PhotoSlot } from "@/lib/outbox/photoSlots";
+import type { PhotoKind } from "@/lib/outbox/types";
 import { formatDateTime, noticeAutoDismissMs, submitOutcome, type Notice } from "@/lib/outbox/presentation";
 import { normalizeReportedWeight } from "@/lib/outbox/validation";
 import { locationMessage, useDeliveryLocation } from "@/lib/useDeliveryLocation";
@@ -31,8 +33,10 @@ export default function NewDeliveryScreen() {
   const [selectedCode, setMaterialCode] = useState<string | null>(null);
   const [weight, setWeight] = useState("");
   const [weightError, setWeightError] = useState<string | undefined>();
-  const [photo, setPhoto] = useState<CapturedPhoto | null>(null);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  // The whole load (required), the scale reading and a close-up (optional).
+  const [photos, setPhotos] = useState<Partial<Record<PhotoKind, CapturedPhoto>>>({});
+  const [cameraFor, setCameraFor] = useState<PhotoKind | null>(null);
+  const chosen = submissionPhotos<CapturedPhoto>(photos);
 
   const [phase, setPhase] = useState<"idle" | "locating" | "saving">("idle");
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -83,26 +87,42 @@ export default function NewDeliveryScreen() {
     setNotice((current) => (current && current.tone !== "error" ? null : current));
   };
 
-  const onCaptured = useCallback((captured: CapturedPhoto) => {
-    setPhoto((previous) => {
-      if (previous) deleteTemporaryPhoto(previous.uri);
-      return captured;
-    });
-    setCameraOpen(false);
-  }, []);
+  const onCaptured = useCallback(
+    (captured: CapturedPhoto) => {
+      if (!cameraFor) return;
+      const kind = cameraFor;
+      setPhotos((previous) => {
+        const old = previous[kind];
+        if (old) deleteTemporaryPhoto(old.uri);
+        return { ...previous, [kind]: captured };
+      });
+      setCameraFor(null);
+    },
+    [cameraFor],
+  );
 
-  const openCamera = () => {
+  const openCamera = (kind: PhotoKind) => {
     startNext();
-    setCameraOpen(true);
+    setCameraFor(kind);
+  };
+
+  const removePhoto = (kind: PhotoKind) => {
+    setPhotos((previous) => {
+      const old = previous[kind];
+      if (old) deleteTemporaryPhoto(old.uri);
+      const next = { ...previous };
+      delete next[kind];
+      return next;
+    });
   };
 
   const site = context?.site ?? null;
   // Only a material that is currently offered counts as selected.
   const materialCode = context?.materials.some((m) => m.code === selectedCode) ? selectedCode : null;
-  const canSubmit = Boolean(site && materialCode && photo) && phase === "idle";
+  const canSubmit = Boolean(site && materialCode && chosen) && phase === "idle";
 
   const submit = async () => {
-    if (submitting.current || !site || !materialCode || !photo) return;
+    if (submitting.current || !site || !materialCode || !chosen) return;
     if (!normalizeReportedWeight(weight)) {
       setWeightError(WEIGHT_ERROR);
       return;
@@ -121,9 +141,10 @@ export default function NewDeliveryScreen() {
         siteId: site.id,
         materialCode,
         reportedWeight: weight,
-        capturedAt: photo.capturedAt,
+        capturedAt: chosen.load.capturedAt,
         location: deviceLocation,
-        photoUri: photo.uri,
+        photoUri: chosen.load.uri,
+        extraPhotos: chosen.extras,
       });
     } catch (error: unknown) {
       showNotice({
@@ -139,7 +160,7 @@ export default function NewDeliveryScreen() {
     // Safely on the phone: clear the form for the next delivery, then report
     // the upload result (unless a newer delivery has been saved since).
     showNotice({ tone: "info", text: "Saved on this phone, uploading…" });
-    setPhoto(null);
+    setPhotos({});
     setWeight("");
     setMaterialCode(null);
     location.refresh();
@@ -177,7 +198,7 @@ export default function NewDeliveryScreen() {
       align="top"
       scrollRef={scrollRef}
       title="Record a delivery"
-      subtitle="Choose the material, enter the weight and take a photo."
+      subtitle="Choose the material, enter the weight and photograph the load."
     >
       {notice ? (
         <View style={[styles.noticeCard, notice.tone === "error" ? styles.noticeCardError : null]}>
@@ -250,28 +271,16 @@ export default function NewDeliveryScreen() {
       />
 
       <View style={styles.section}>
-        <Text style={styles.label}>Photo</Text>
-        {photo ? (
-          <>
-            <Image
-              accessibilityLabel="Photo of the delivery"
-              source={{ uri: photo.uri }}
-              style={[styles.preview, { aspectRatio: photo.width / photo.height || 0.75 }]}
-            />
-            <SecondaryButton label="Retake" onPress={openCamera} />
-          </>
-        ) : (
-          <Pressable
-            accessibilityLabel="Take photo"
-            accessibilityRole="button"
-            onPress={openCamera}
-            style={({ pressed }) => [styles.photoBox, pressed ? styles.photoBoxPressed : null]}
-          >
-            <Feather color={c.primary} name="camera" size={28} />
-            <Text style={[styles.photoTitle, { fontSize: fs(type.body) }]}>Take photo</Text>
-            <Text style={[styles.hint, { fontSize: fs(type.meta) }]}>Show the whole delivery clearly.</Text>
-          </Pressable>
-        )}
+        <Text style={styles.label}>Photos</Text>
+        {PHOTO_SLOTS.map((slot) => (
+          <PhotoSlotView
+            key={slot.kind}
+            onRemove={() => removePhoto(slot.kind)}
+            onTake={() => openCamera(slot.kind)}
+            photo={photos[slot.kind] ?? null}
+            slot={slot}
+          />
+        ))}
         <View style={styles.locationRow}>
           <Feather
             color={location.state.status === "ready" ? c.success : c.muted}
@@ -295,12 +304,70 @@ export default function NewDeliveryScreen() {
         disabled={!canSubmit}
         onPress={() => void submit()}
       />
-      {(!photo || !materialCode) && (!notice || notice.tone === "error") ? (
-        <Text style={styles.hint}>Choose a material, enter the weight and take a photo to submit.</Text>
+      {(!chosen || !materialCode) && (!notice || notice.tone === "error") ? (
+        <Text style={styles.hint}>Choose a material, enter the weight and photograph the whole load to submit.</Text>
       ) : null}
 
-      <EvidenceCamera visible={cameraOpen} onCaptured={onCaptured} onCancel={() => setCameraOpen(false)} />
+      <EvidenceCamera
+        onCancel={() => setCameraFor(null)}
+        onCaptured={onCaptured}
+        title={PHOTO_SLOTS.find((slot) => slot.kind === cameraFor)?.cameraTitle}
+        visible={cameraFor !== null}
+      />
     </Screen>
+  );
+}
+
+// One photo: a dashed "take" box until it is taken, then the preview with
+// Retake (and Remove for the optional ones).
+function PhotoSlotView({
+  slot,
+  photo,
+  onTake,
+  onRemove,
+}: {
+  slot: PhotoSlot;
+  photo: CapturedPhoto | null;
+  onTake: () => void;
+  onRemove: () => void;
+}) {
+  const c = useColors();
+  const styles = useThemedStyles(makeStyles);
+  const fs = useFontSize();
+  if (photo) {
+    return (
+      <View style={styles.slot}>
+        <Text style={[styles.slotTitle, { fontSize: fs(type.body) }]}>{slot.title}</Text>
+        <Image
+          accessibilityLabel={`Photo: ${slot.title}`}
+          source={{ uri: photo.uri }}
+          style={[slot.required ? styles.preview : styles.previewSmall, { aspectRatio: photo.width / photo.height || 0.75 }]}
+        />
+        <View style={styles.slotActions}>
+          <View style={styles.slotAction}>
+            <SecondaryButton label="Retake" onPress={onTake} />
+          </View>
+          {slot.required ? null : (
+            <View style={styles.slotAction}>
+              <SecondaryButton label="Remove" onPress={onRemove} tone="danger" />
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityHint={slot.hint}
+      accessibilityLabel={`Take photo: ${slot.title}${slot.required ? ", required" : ", optional"}`}
+      accessibilityRole="button"
+      onPress={onTake}
+      style={({ pressed }) => [styles.photoBox, slot.required ? null : styles.photoBoxOptional, pressed ? styles.photoBoxPressed : null]}
+    >
+      <Feather color={c.primary} name="camera" size={slot.required ? 28 : 22} />
+      <Text style={[styles.photoTitle, { fontSize: fs(type.body) }]}>{slot.title}</Text>
+      <Text style={[styles.hint, styles.center, { fontSize: fs(type.meta) }]}>{slot.hint}</Text>
+    </Pressable>
   );
 }
 
@@ -334,7 +401,14 @@ const makeStyles = (c: Palette) =>
       minHeight: 128,
       padding: 16,
     },
+    photoBoxOptional: { minHeight: 88 },
     photoBoxPressed: { backgroundColor: c.primarySoft },
+    previewSmall: { backgroundColor: c.border, borderRadius: 12, maxHeight: 220, width: "100%" },
+    slot: { gap: 8 },
+    slotTitle: { color: c.text, fontWeight: "700" },
+    slotActions: { flexDirection: "row", gap: 12 },
+    slotAction: { flex: 1 },
+    center: { textAlign: "center" },
     photoTitle: { color: c.primary, fontWeight: "700" },
     locationRow: { alignItems: "flex-start", flexDirection: "row", gap: 8 },
     locationText: { flex: 1 },

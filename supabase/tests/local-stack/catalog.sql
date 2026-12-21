@@ -38,7 +38,7 @@ expected(tbl, role, privs) AS (VALUES
   ('collection_events', 'service_role',  '- | -'),
   ('collection_evidence', 'public',        '- | -'),
   ('collection_evidence', 'anon',          '- | -'),
-  ('collection_evidence', 'authenticated', 'SELECT | INSERT(captured_at,collection_id,content_type,storage_path)'),
+  ('collection_evidence', 'authenticated', 'SELECT | INSERT(captured_at,collection_id,content_type,kind,storage_path)'),
   ('collection_evidence', 'service_role',  '- | -'),
   ('collection_logs', 'public',        '- | -'),
   ('collection_logs', 'anon',          '- | -'),

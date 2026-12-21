@@ -1,13 +1,35 @@
 // SQLite-backed outbox store (expo-sqlite). Every query that lists rows is
 // scoped to one user id, so a shared phone never shows or syncs another
 // user's deliveries.
+//
+// Schema versions (PRAGMA user_version):
+//   1  outbox: one row per delivery, with its photo of the whole load.
+//   2  outbox_photos: the optional scale and close-up photos (change 5).
+//      Upgrading only adds this table, so deliveries waiting on the phone
+//      are kept as they are (with no optional photos).
 
 import * as SQLite from "expo-sqlite";
 
-import type { OutboxRow, OutboxStore, SyncState, SyncStep } from "@/lib/outbox/types";
+import type {
+  ExtraPhoto,
+  ExtraPhotoKind,
+  ExtraPhotoState,
+  OutboxRow,
+  OutboxStore,
+  SyncState,
+  SyncStep,
+} from "@/lib/outbox/types";
 
 const DATABASE_NAME = "takalex-outbox.db";
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
+
+type DbPhoto = {
+  client_record_id: string;
+  kind: ExtraPhotoKind;
+  photo_uuid: string;
+  photo_path: string | null;
+  state: ExtraPhotoState;
+};
 
 type DbRow = {
   client_record_id: string;
@@ -40,10 +62,12 @@ const COLUMNS = `client_record_id, user_id, site_id, material_code, reported_wei
 async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.execAsync("PRAGMA journal_mode = WAL;");
   const current = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version;");
-  if ((current?.user_version ?? 0) >= SCHEMA_VERSION) return;
+  const version = current?.user_version ?? 0;
+  if (version >= SCHEMA_VERSION) return;
 
   await db.withExclusiveTransactionAsync(async (txn) => {
-    await txn.execAsync(`
+    if (version < 1) {
+      await txn.execAsync(`
       CREATE TABLE IF NOT EXISTS outbox (
         client_record_id   TEXT PRIMARY KEY NOT NULL,
         user_id            TEXT NOT NULL,
@@ -69,8 +93,22 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
         synced_at          TEXT
       );
       CREATE INDEX IF NOT EXISTS outbox_user_state_idx ON outbox (user_id, sync_state);
-      PRAGMA user_version = ${SCHEMA_VERSION};
     `);
+    }
+    if (version < 2) {
+      await txn.execAsync(`
+      CREATE TABLE IF NOT EXISTS outbox_photos (
+        client_record_id TEXT NOT NULL,
+        kind             TEXT NOT NULL CHECK (kind IN ('scale', 'closeup')),
+        photo_uuid       TEXT NOT NULL,
+        photo_path       TEXT,
+        state            TEXT NOT NULL DEFAULT 'waiting'
+                         CHECK (state IN ('waiting', 'uploaded', 'skipped')),
+        PRIMARY KEY (client_record_id, kind)
+      );
+    `);
+    }
+    await txn.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
   });
 }
 
@@ -90,7 +128,38 @@ function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   return databasePromise;
 }
 
-function fromDb(row: DbRow): OutboxRow {
+function photoFromDb(photo: DbPhoto): ExtraPhoto {
+  return { kind: photo.kind, photoUuid: photo.photo_uuid, photoPath: photo.photo_path, state: photo.state };
+}
+
+// The optional photos of these rows, keyed by client_record_id.
+async function extraPhotosFor(
+  db: SQLite.SQLiteDatabase,
+  ids: string[],
+): Promise<Map<string, ExtraPhoto[]>> {
+  const byRow = new Map<string, ExtraPhoto[]>();
+  if (ids.length === 0) return byRow;
+  const placeholders = ids.map(() => "?").join(", ");
+  const photos = await db.getAllAsync<DbPhoto>(
+    `SELECT client_record_id, kind, photo_uuid, photo_path, state FROM outbox_photos
+     WHERE client_record_id IN (${placeholders}) ORDER BY kind DESC`,
+    ids,
+  );
+  for (const photo of photos) {
+    const list = byRow.get(photo.client_record_id) ?? [];
+    list.push(photoFromDb(photo));
+    byRow.set(photo.client_record_id, list);
+  }
+  return byRow;
+}
+
+// Rows with their optional photos ("scale" before "closeup").
+async function withExtras(db: SQLite.SQLiteDatabase, rows: DbRow[]): Promise<OutboxRow[]> {
+  const extras = await extraPhotosFor(db, rows.map((row) => row.client_record_id));
+  return rows.map((row) => fromDb(row, extras.get(row.client_record_id) ?? []));
+}
+
+function fromDb(row: DbRow, extraPhotos: ExtraPhoto[]): OutboxRow {
   return {
     clientRecordId: row.client_record_id,
     userId: row.user_id,
@@ -103,6 +172,7 @@ function fromDb(row: DbRow): OutboxRow {
     deviceAccuracyM: row.device_accuracy_m,
     photoUuid: row.photo_uuid,
     photoPath: row.photo_path,
+    extraPhotos,
     syncState: row.sync_state,
     syncStep: row.sync_step,
     collectionId: row.collection_id,
@@ -128,32 +198,42 @@ export type NewOutboxRow = Pick<
   | "deviceAccuracyM"
   | "photoUuid"
   | "photoPath"
->;
+> & { extraPhotos: { kind: ExtraPhotoKind; photoUuid: string; photoPath: string }[] };
 
+// The delivery and its optional photos, together or not at all.
 export async function insertOutboxRow(row: NewOutboxRow, at: string): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync(
-    `INSERT INTO outbox (client_record_id, user_id, site_id, material_code,
-       reported_weight_kg, captured_at, device_latitude, device_longitude,
-       device_accuracy_m, photo_uuid, photo_path, sync_state, sync_step,
-       attempt_count, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'record', 0, ?, ?)`,
-    [
-      row.clientRecordId,
-      row.userId,
-      row.siteId,
-      row.materialCode,
-      row.reportedWeightKg,
-      row.capturedAt,
-      row.deviceLatitude,
-      row.deviceLongitude,
-      row.deviceAccuracyM,
-      row.photoUuid,
-      row.photoPath,
-      at,
-      at,
-    ],
-  );
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    await txn.runAsync(
+      `INSERT INTO outbox (client_record_id, user_id, site_id, material_code,
+         reported_weight_kg, captured_at, device_latitude, device_longitude,
+         device_accuracy_m, photo_uuid, photo_path, sync_state, sync_step,
+         attempt_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'record', 0, ?, ?)`,
+      [
+        row.clientRecordId,
+        row.userId,
+        row.siteId,
+        row.materialCode,
+        row.reportedWeightKg,
+        row.capturedAt,
+        row.deviceLatitude,
+        row.deviceLongitude,
+        row.deviceAccuracyM,
+        row.photoUuid,
+        row.photoPath,
+        at,
+        at,
+      ],
+    );
+    for (const extra of row.extraPhotos) {
+      await txn.runAsync(
+        `INSERT INTO outbox_photos (client_record_id, kind, photo_uuid, photo_path, state)
+         VALUES (?, ?, ?, ?, 'waiting')`,
+        [row.clientRecordId, extra.kind, extra.photoUuid, extra.photoPath],
+      );
+    }
+  });
 }
 
 // All of one user's rows, newest first (for history / status screens).
@@ -163,7 +243,7 @@ export async function listOutboxRowsForUser(userId: string): Promise<OutboxRow[]
     `SELECT ${COLUMNS} FROM outbox WHERE user_id = ? ORDER BY created_at DESC`,
     [userId],
   );
-  return rows.map(fromDb);
+  return withExtras(db, rows);
 }
 
 // One user's rows that are not on the server yet (pending or failed),
@@ -176,7 +256,7 @@ export async function listUnsyncedRowsForUser(userId: string): Promise<OutboxRow
      ORDER BY created_at DESC`,
     [userId],
   );
-  return rows.map(fromDb);
+  return withExtras(db, rows);
 }
 
 export async function getOutboxRowForUser(
@@ -188,7 +268,7 @@ export async function getOutboxRowForUser(
     `SELECT ${COLUMNS} FROM outbox WHERE user_id = ? AND client_record_id = ?`,
     [userId, clientRecordId],
   );
-  return row ? fromDb(row) : null;
+  return row ? (await withExtras(db, [row]))[0] : null;
 }
 
 // Failed -> pending, so the next sync tries it again from its saved step.
@@ -207,14 +287,15 @@ export async function retryFailedRow(
   return result.changes === 1;
 }
 
-// Deletes this user's failed row and returns its photo path (for the caller
-// to delete after the row is gone). Null if there was no such failed row.
+// Deletes this user's failed row (and its optional photos' rows) and returns
+// every photo path it had (for the caller to delete after the row is gone).
+// Null if there was no such failed row.
 export async function deleteFailedRow(
   userId: string,
   clientRecordId: string,
-): Promise<{ photoPath: string | null } | null> {
+): Promise<{ photoPaths: string[] } | null> {
   const db = await getDatabase();
-  let deleted: { photoPath: string | null } | null = null;
+  let deleted: { photoPaths: string[] } | null = null;
   await db.withExclusiveTransactionAsync(async (txn) => {
     const row = await txn.getFirstAsync<{ photo_path: string | null }>(
       `SELECT photo_path FROM outbox
@@ -222,11 +303,20 @@ export async function deleteFailedRow(
       [userId, clientRecordId],
     );
     if (!row) return;
+    const extras = await txn.getAllAsync<{ photo_path: string | null }>(
+      `SELECT photo_path FROM outbox_photos WHERE client_record_id = ?`,
+      [clientRecordId],
+    );
+    await txn.runAsync(`DELETE FROM outbox_photos WHERE client_record_id = ?`, [clientRecordId]);
     await txn.runAsync(
       `DELETE FROM outbox WHERE user_id = ? AND client_record_id = ? AND sync_state = 'failed'`,
       [userId, clientRecordId],
     );
-    deleted = { photoPath: row.photo_path };
+    deleted = {
+      photoPaths: [row.photo_path, ...extras.map((extra) => extra.photo_path)].filter(
+        (path): path is string => Boolean(path),
+      ),
+    };
   });
   return deleted;
 }
@@ -241,7 +331,11 @@ export async function listPhotoReferences(): Promise<
     client_record_id: string;
     photo_path: string;
     sync_state: SyncState;
-  }>(`SELECT client_record_id, photo_path, sync_state FROM outbox WHERE photo_path IS NOT NULL`);
+  }>(`SELECT client_record_id, photo_path, sync_state FROM outbox WHERE photo_path IS NOT NULL
+      UNION ALL
+      SELECT p.client_record_id, p.photo_path, o.sync_state
+      FROM outbox_photos AS p JOIN outbox AS o ON o.client_record_id = p.client_record_id
+      WHERE p.photo_path IS NOT NULL`);
   return rows.map((row) => ({
     clientRecordId: row.client_record_id,
     photoPath: row.photo_path,
@@ -263,7 +357,7 @@ export const sqliteOutboxStore: OutboxStore = {
        ORDER BY created_at ASC`,
       [userId],
     );
-    return rows.map(fromDb);
+    return withExtras(db, rows);
   },
 
   recordAttempt: (id, at) =>
@@ -302,9 +396,19 @@ export const sqliteOutboxStore: OutboxStore = {
       [at, at, id],
     ),
 
-  clearPhotoPath: (id, at) =>
-    run(
-      `UPDATE outbox SET photo_path = NULL, updated_at = ? WHERE client_record_id = ?`,
-      [at, id],
-    ),
+  async saveExtraPhotoState(id, kind, state, at) {
+    const db = await getDatabase();
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      await txn.runAsync(`UPDATE outbox_photos SET state = ? WHERE client_record_id = ? AND kind = ?`, [state, id, kind]);
+      await txn.runAsync(`UPDATE outbox SET updated_at = ? WHERE client_record_id = ?`, [at, id]);
+    });
+  },
+
+  async clearPhotoPaths(id, at) {
+    const db = await getDatabase();
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      await txn.runAsync(`UPDATE outbox_photos SET photo_path = NULL WHERE client_record_id = ?`, [id]);
+      await txn.runAsync(`UPDATE outbox SET photo_path = NULL, updated_at = ? WHERE client_record_id = ?`, [at, id]);
+    });
+  },
 };
