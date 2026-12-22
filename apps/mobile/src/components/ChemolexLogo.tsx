@@ -3,9 +3,9 @@
 // and a dark blue globe, so in dark mode they sit on a small white badge to
 // stay readable.
 //
-// The files come from chemolex.co.ke (logo-223x223.png, cut to the drawn
-// area: 161 x 45 px). They are small, so they are only shown small; replace
-// them with Chemolex's original artwork (SVG or a large PNG) when it arrives.
+// The files are cut from Chemolex's full-size logo (1600 x 439 PNG with a
+// transparent background): the logo at 960 x 254 and the mark at 288 x 288,
+// sharp up to about 85 points tall on a 3x screen.
 
 import type { ReactNode } from "react";
 import { Image, StyleSheet, View } from "react-native";
@@ -15,7 +15,7 @@ import { useColorSchemeChoice } from "@/theme/useTheme";
 
 const LOGO = require("../../assets/chemolex-logo.png");
 const MARK = require("../../assets/chemolex-mark.png");
-const LOGO_ASPECT = 161 / 45;
+const LOGO_ASPECT = 960 / 254;
 
 function Badge({ children, onDark }: { children: ReactNode; onDark: boolean }) {
   return onDark ? <View style={styles.badge}>{children}</View> : <>{children}</>;

@@ -10,6 +10,7 @@ import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { ActivityFeed, DashCard, MaterialDonut, SiteBars, SummaryTiles } from "@/components/dashboard/DashboardCards";
 import { ALL, DashboardFilters, useFilterOptions, type FilterValues } from "@/components/dashboard/DashboardFilters";
 import { TrendChart, type TrendMeasure } from "@/components/dashboard/TrendChart";
+import { WelcomeBanner } from "@/components/dashboard/WelcomeBanner";
 import { Segmented } from "@/components/Segmented";
 import { InlineLink, Message, SecondaryButton } from "@/components/Ui";
 import {
@@ -86,6 +87,8 @@ export function AdminDashboard({ live }: { live: LiveState }) {
 
   return (
     <View style={styles.page}>
+      <WelcomeBanner live={live} />
+
       <View style={styles.statusRow}>
         <View accessible accessibilityLabel={live.live ? "Live updates on" : "Live updates off, refreshing every minute"} style={styles.livePill}>
           <View style={[styles.liveDot, { backgroundColor: live.live ? c.success : c.muted }]} />
