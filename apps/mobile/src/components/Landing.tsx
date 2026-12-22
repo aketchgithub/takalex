@@ -1,5 +1,5 @@
 // The signed-out landing page. Presentation only: React Native core
-// components, colours from uiColors, no animation. Everything renders
+// components, colours from the current theme, no animation. Everything renders
 // offline except the "Collection groups" section, which is hidden until the
 // public list of groups has loaded.
 
@@ -16,13 +16,19 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { InlineLink, PrimaryButton, SecondaryButton, uiColors } from "@/components/Ui";
+import { ChemolexLogo } from "@/components/ChemolexLogo";
+import { CONTENT_MAX_WIDTH, InlineLink, PrimaryButton, SecondaryButton } from "@/components/Ui";
 import { getPublicSiteOptions, type PublicSiteOption } from "@/lib/access";
+import type { Palette } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/useTheme";
 
 const HERO = require("../../assets/landing-hero.jpg");
 // landing-hero.jpg is 1340 x 1400 px.
 const HERO_ASPECT = 1400 / 1340;
 const HERO_SCREEN_SHARE = 0.4;
+// From this window width (a laptop browser) the whole photo sits on the left
+// and the green panel beside it; narrower screens (phones) stack them.
+const SIDE_BY_SIDE_MIN_WIDTH = 900;
 
 const STEPS = [
   {
@@ -59,6 +65,7 @@ function usePublicGroups(): PublicSiteOption[] {
 }
 
 function SectionTitle({ children }: { children: string }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <Text accessibilityRole="header" style={styles.sectionTitle}>
       {children}
@@ -75,6 +82,7 @@ export function Landing({
   onRequestAccess: () => void;
   onSignIn: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
   const { height, width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const groups = usePublicGroups();
@@ -83,7 +91,14 @@ export function Landing({
   // usually taller than the hero, so the extra is cut from the bottom and
   // the card in its top-right corner stays visible.
   const heroHeight = Math.round(height * HERO_SCREEN_SHARE);
-  const imageHeight = Math.max(heroHeight, Math.round(width * HERO_ASPECT));
+  const sideBySide = width >= SIDE_BY_SIDE_MIN_WIDTH;
+  // Side by side, the photo gets an exact size in its own proportions (45% of
+  // the page width), so it is never stretched or cropped; the panel beside it
+  // takes the same height.
+  const besideWidth = Math.round(Math.min(width, CONTENT_MAX_WIDTH) * 0.45);
+  const besideHeight = Math.round(besideWidth * HERO_ASPECT);
+  // The page is at most CONTENT_MAX_WIDTH wide (centred on a laptop).
+  const imageHeight = Math.max(heroHeight, Math.round(Math.min(width, CONTENT_MAX_WIDTH) * HERO_ASPECT));
 
   // The photo runs under the status bar. Once the page is scrolled past it,
   // a plain strip keeps the text from showing through the status bar.
@@ -95,36 +110,61 @@ export function Landing({
 
   const side = { paddingLeft: 24 + insets.left, paddingRight: 24 + insets.right };
 
+  const panelContent = (
+    <>
+      <ChemolexLogo height={30} onColor />
+      <Text style={styles.panelBrand}>
+        TAKALEX <Text style={styles.panelBrandBy}>by Chemolex</Text>
+      </Text>
+      <Text accessibilityRole="header" style={styles.headline}>
+        Every kilo of plastic, counted and verified.
+      </Text>
+      <Text style={styles.panelText}>
+        Takalex records what waste pickers deliver at each collection site, so the weight is
+        checked, recorded and visible to recyclers.
+      </Text>
+    </>
+  );
+
   return (
     <View style={styles.root}>
       <ScrollView
-        contentContainerStyle={{ paddingBottom: 32 + insets.bottom }}
+        contentContainerStyle={[styles.page, { paddingBottom: 32 + insets.bottom }]}
         onScroll={onScroll}
         scrollEventThrottle={32}
       >
-        <View style={[styles.hero, { height: heroHeight }]}>
-          <Image
-            accessibilityLabel="A waste picker checks a verified delivery on her phone."
-            accessibilityRole="image"
-            accessible
-            resizeMode="cover"
-            source={HERO}
-            style={[styles.heroImage, { height: imageHeight }]}
-          />
-        </View>
-
-        <View style={[styles.panel, side]}>
-          <Text style={styles.panelBrand}>
-            TAKALEX <Text style={styles.panelBrandBy}>by Chemolex</Text>
-          </Text>
-          <Text accessibilityRole="header" style={styles.headline}>
-            Every kilo of plastic, counted and verified.
-          </Text>
-          <Text style={styles.panelText}>
-            Takalex records what waste pickers deliver at each collection site, so the weight is
-            checked, recorded and visible to recyclers.
-          </Text>
-        </View>
+        {sideBySide ? (
+          // Laptop: the whole photo on the left, the panel beside it.
+          <View style={styles.heroRow}>
+            <Image
+              accessibilityLabel="A waste picker checks a verified delivery on her phone."
+              accessibilityRole="image"
+              accessible
+              resizeMode="cover"
+              source={HERO}
+              style={{ height: besideHeight, width: besideWidth }}
+            />
+            <View style={[styles.panel, styles.panelBeside]}>
+              {panelContent}
+            </View>
+          </View>
+        ) : (
+          <>
+            <View style={[styles.hero, { height: heroHeight }]}>
+              <Image
+                accessibilityLabel="A waste picker checks a verified delivery on her phone."
+                accessibilityRole="image"
+                accessible
+                resizeMode="cover"
+                source={HERO}
+                style={[styles.heroImage, { height: imageHeight }]}
+              />
+            </View>
+            <View style={[styles.panel, side]}>
+              {panelContent}
+            </View>
+          </>
+        )}
 
         <View style={[styles.actions, side]}>
           <PrimaryButton label="Request access" onPress={onRequestAccess} />
@@ -176,128 +216,138 @@ export function Landing({
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    backgroundColor: uiColors.background,
-    flex: 1,
-  },
-  hero: {
-    backgroundColor: uiColors.primary,
-    overflow: "hidden",
-  },
-  heroImage: {
-    left: 0,
-    position: "absolute",
-    top: 0,
-    width: "100%",
-  },
-  panel: {
-    backgroundColor: uiColors.primary,
-    paddingBottom: 28,
-    paddingTop: 24,
-  },
-  panelBrand: {
-    color: uiColors.white,
-    fontSize: 14,
-    fontWeight: "800",
-    letterSpacing: 2,
-  },
-  panelBrandBy: {
-    fontWeight: "500",
-    letterSpacing: 0.5,
-  },
-  headline: {
-    color: uiColors.white,
-    fontSize: 32,
-    fontWeight: "800",
-    lineHeight: 39,
-    marginTop: 10,
-  },
-  panelText: {
-    color: uiColors.white,
-    fontSize: 18,
-    lineHeight: 26,
-    marginTop: 12,
-  },
-  actions: {
-    gap: 12,
-    paddingTop: 24,
-  },
-  section: {
-    gap: 12,
-    paddingTop: 36,
-  },
-  sectionTitle: {
-    color: uiColors.text,
-    fontSize: 24,
-    fontWeight: "800",
-  },
-  card: {
-    backgroundColor: uiColors.white,
-    borderColor: uiColors.border,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 14,
-    padding: 16,
-  },
-  stepNumber: {
-    alignItems: "center",
-    backgroundColor: uiColors.primary,
-    borderRadius: 20,
-    height: 40,
-    justifyContent: "center",
-    width: 40,
-  },
-  stepNumberText: {
-    color: uiColors.white,
-    fontSize: 20,
-    fontWeight: "800",
-  },
-  stepBody: {
-    flex: 1,
-    gap: 4,
-  },
-  stepTitle: {
-    color: uiColors.text,
-    fontSize: 20,
-    fontWeight: "800",
-  },
-  bodyText: {
-    color: uiColors.text,
-    fontSize: 17,
-    lineHeight: 25,
-  },
-  chips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  chip: {
-    backgroundColor: uiColors.white,
-    borderColor: uiColors.primary,
-    borderRadius: 22,
-    borderWidth: 1.5,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-  },
-  chipText: {
-    color: uiColors.primary,
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  footer: {
-    color: uiColors.muted,
-    fontSize: 14,
-    lineHeight: 20,
-    paddingTop: 40,
-    textAlign: "center",
-  },
-  statusBarStrip: {
-    backgroundColor: uiColors.background,
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-  },
-});
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    root: {
+      backgroundColor: c.background,
+      flex: 1,
+    },
+    // On a laptop the page stays centred at a readable width.
+    page: {
+      alignSelf: "center",
+      maxWidth: CONTENT_MAX_WIDTH,
+      width: "100%",
+    },
+    hero: {
+      backgroundColor: c.primary,
+      overflow: "hidden",
+    },
+    heroImage: {
+      left: 0,
+      position: "absolute",
+      top: 0,
+      width: "100%",
+    },
+    panel: {
+      backgroundColor: c.primary,
+      paddingBottom: 28,
+      paddingTop: 24,
+    },
+    heroRow: { alignItems: "stretch", flexDirection: "row" },
+    panelBeside: { flex: 1, justifyContent: "center", paddingHorizontal: 40 },
+    panelBrand: {
+      color: c.onPrimary,
+      marginTop: 14,
+      fontSize: 14,
+      fontWeight: "800",
+      letterSpacing: 2,
+    },
+    panelBrandBy: {
+      fontWeight: "500",
+      letterSpacing: 0.5,
+    },
+    headline: {
+      color: c.onPrimary,
+      fontSize: 32,
+      fontWeight: "800",
+      lineHeight: 39,
+      marginTop: 10,
+    },
+    panelText: {
+      color: c.onPrimary,
+      fontSize: 18,
+      lineHeight: 26,
+      marginTop: 12,
+    },
+    actions: {
+      gap: 12,
+      paddingTop: 24,
+    },
+    section: {
+      gap: 12,
+      paddingTop: 36,
+    },
+    sectionTitle: {
+      color: c.text,
+      fontSize: 24,
+      fontWeight: "800",
+    },
+    card: {
+      backgroundColor: c.surface,
+      borderColor: c.border,
+      borderRadius: 14,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 14,
+      padding: 16,
+    },
+    stepNumber: {
+      alignItems: "center",
+      backgroundColor: c.primary,
+      borderRadius: 20,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    stepNumberText: {
+      color: c.onPrimary,
+      fontSize: 20,
+      fontWeight: "800",
+    },
+    stepBody: {
+      flex: 1,
+      gap: 4,
+    },
+    stepTitle: {
+      color: c.text,
+      fontSize: 20,
+      fontWeight: "800",
+    },
+    bodyText: {
+      color: c.text,
+      fontSize: 17,
+      lineHeight: 25,
+    },
+    chips: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+    },
+    chip: {
+      backgroundColor: c.surface,
+      borderColor: c.primary,
+      borderRadius: 22,
+      borderWidth: 1.5,
+      paddingHorizontal: 16,
+      paddingVertical: 9,
+    },
+    chipText: {
+      color: c.primary,
+      fontSize: 16,
+      fontWeight: "700",
+    },
+    footer: {
+      color: c.muted,
+      fontSize: 14,
+      lineHeight: 20,
+      paddingTop: 40,
+      textAlign: "center",
+    },
+    statusBarStrip: {
+      backgroundColor: c.background,
+      left: 0,
+      position: "absolute",
+      right: 0,
+      top: 0,
+    },
+  });

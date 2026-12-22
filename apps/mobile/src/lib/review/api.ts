@@ -1,8 +1,9 @@
 // Site manager reads and the review call. Explicit columns only, under RLS:
 // collections_read_permitted / evidence_read_permitted /
 // verified_items_read_permitted let a manager read rows for sites they can
-// review (can_review_site), and every query also filters by the manager's
-// own assigned sites to state that intent. Collector names come from
+// review (can_review_site). Since migration 013 that is every site: Chemolex
+// staff confirm deliveries from every group, so the lists are not filtered
+// by the manager's own site links. Collector names come from
 // reviewable_collector_names() (007), never from profiles. Reviews go
 // through review_collection() only.
 //
@@ -12,10 +13,10 @@
 
 import { z } from "zod";
 
-import { loadAccountSummary, type AssignedSite } from "@/lib/account";
+import { sortByPhotoKind } from "@/lib/outbox/photoSlots";
 import type { DeliveryStatus } from "@/lib/outbox/presentation";
+import type { PhotoKind } from "@/lib/outbox/types";
 import { supabase } from "@/lib/supabase";
-import type { Profile } from "@/types/auth";
 
 import { reviewErrorMessage, type RpcBreakdownItem, type VerifiableMaterial } from "./model";
 
@@ -64,7 +65,8 @@ export type DeliveryDetail = ManagerDelivery & {
   verifiedWeightKg: number | null;
   verifiedAt: string | null;
   rejectionReason: string | null;
-  evidence: { storagePath: string; capturedAt: string | null; uploadedAt: string }[];
+  // Whole load first, then the scale reading and the close-up (019).
+  evidence: { storagePath: string; capturedAt: string | null; uploadedAt: string; kind: PhotoKind }[];
 };
 
 const BASE_COLUMNS =
@@ -113,11 +115,6 @@ function toBase(row: z.infer<typeof baseRow>, names: Map<string, string | null>)
   };
 }
 
-// The manager's assigned sites (their own user_sites rows).
-export async function loadManagerSites(profile: Profile): Promise<AssignedSite[]> {
-  return (await loadAccountSummary(profile)).sites;
-}
-
 const nameRows = z.array(z.object({ collector_id: z.string().uuid(), full_name: z.string().nullable() }));
 
 // Names for the given collectors. A failure here is not fatal: the list
@@ -138,14 +135,12 @@ async function collectorNames(ids: string[]): Promise<Map<string, string | null>
   return new Map(parsed.data.map((row) => [row.collector_id, row.full_name]));
 }
 
-// Pending deliveries at the manager's sites, newest first.
-export async function listPendingDeliveries(siteIds: string[]): Promise<ManagerDelivery[]> {
-  if (siteIds.length === 0) return [];
+// Pending deliveries from every group, newest first.
+export async function listPendingDeliveries(): Promise<ManagerDelivery[]> {
   const { data, error, status } = await supabase
     .from("collection_logs")
     .select(BASE_COLUMNS)
     .eq("status", "pending")
-    .in("site_id", siteIds)
     .order("submitted_at", { ascending: false })
     .limit(LIST_LIMIT);
   if (error) {
@@ -181,16 +176,14 @@ const REVIEWED_COLUMNS =
   "items:collection_verified_items!collection_verified_items_collection_id_fkey(" +
   "material_code, weight_kg, material:materials!collection_verified_items_material_code_fkey(display_name))";
 
-// Deliveries at the manager's sites that this manager reviewed, most
-// recently reviewed first.
-export async function listReviewedDeliveries(managerId: string, siteIds: string[]): Promise<ReviewedDelivery[]> {
-  if (siteIds.length === 0) return [];
+// Deliveries from any group that this manager reviewed, most recently
+// reviewed first.
+export async function listReviewedDeliveries(managerId: string): Promise<ReviewedDelivery[]> {
   const { data, error, status } = await supabase
     .from("collection_logs")
     .select(REVIEWED_COLUMNS)
     .in("status", ["approved", "rejected"])
     .eq("verified_by", managerId)
-    .in("site_id", siteIds)
     .order("verified_at", { ascending: false })
     .limit(LIST_LIMIT);
   if (error) {
@@ -225,14 +218,21 @@ const detailRow = baseRow.extend({
   verified_at: z.string().nullable(),
   rejection_reason: z.string().nullable(),
   evidence: z
-    .array(z.object({ storage_path: z.string(), captured_at: z.string().nullable(), uploaded_at: z.string() }))
+    .array(
+      z.object({
+        storage_path: z.string(),
+        captured_at: z.string().nullable(),
+        uploaded_at: z.string(),
+        kind: z.enum(["load", "scale", "closeup"]),
+      }),
+    )
     .nullable(),
 });
 
 const DETAIL_COLUMNS =
   `${BASE_COLUMNS}, captured_at, device_latitude, device_longitude, device_accuracy_m, ` +
   "verified_weight_kg, verified_at, rejection_reason, " +
-  "evidence:collection_evidence!collection_evidence_collection_id_fkey(storage_path, captured_at, uploaded_at)";
+  "evidence:collection_evidence!collection_evidence_collection_id_fkey(storage_path, captured_at, uploaded_at, kind)";
 
 // One delivery, or null if it does not exist or RLS hides it.
 export async function getDeliveryDetail(id: string): Promise<DeliveryDetail | null> {
@@ -262,9 +262,14 @@ export async function getDeliveryDetail(id: string): Promise<DeliveryDetail | nu
     verifiedWeightKg: row.verified_weight_kg,
     verifiedAt: row.verified_at,
     rejectionReason: row.rejection_reason,
-    evidence: (row.evidence ?? [])
-      .map((e) => ({ storagePath: e.storage_path, capturedAt: e.captured_at, uploadedAt: e.uploaded_at }))
-      .sort((a, b) => a.uploadedAt.localeCompare(b.uploadedAt)),
+    evidence: sortByPhotoKind(
+      (row.evidence ?? []).map((e) => ({
+        storagePath: e.storage_path,
+        capturedAt: e.captured_at,
+        uploadedAt: e.uploaded_at,
+        kind: e.kind,
+      })),
+    ),
   };
 }
 

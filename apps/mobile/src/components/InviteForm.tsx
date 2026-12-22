@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { z } from "zod";
 
-import { Field, Message, PrimaryButton, uiColors, uiStyles } from "@/components/Ui";
+import { Field, Message, PrimaryButton, uiStylesOf } from "@/components/Ui";
 import { NO_EMAIL_NOTE, requestEmailError, type InvitePrefill } from "@/lib/admin/model";
 import { getActiveSites, type SiteOption } from "@/lib/sites";
+import type { Palette } from "@/theme/tokens";
+import { useColors, useThemedStyles } from "@/theme/useTheme";
 import { roleLabels, type InviteRole } from "@/types/auth";
 
 // Same limits as invite-user.
@@ -42,6 +44,8 @@ export function InviteForm({
   loading: boolean;
   onSubmit: (values: InviteValues) => Promise<string | null>;
 }) {
+  const c = useColors();
+  const styles = useThemedStyles(makeStyles);
   const [email, setEmail] = useState(initial?.email ?? "");
   const [fullName, setFullName] = useState(initial?.fullName ?? "");
   const [role, setRole] = useState<InviteRole>(initial?.role ?? "collector");
@@ -54,10 +58,13 @@ export function InviteForm({
   const [siteNotice, setSiteNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const sitesRequired = role !== "recycler";
   // A collector's site is their group, so collectors get exactly one site
-  // (enforced by invite-user and register_invitation as well).
+  // (enforced by invite-user and register_invitation as well). Site
+  // managers confirm deliveries from every site (013), so they are invited
+  // with none (016); recyclers may choose some.
   const singleSite = role === "collector";
+  const sitesRequired = singleSite;
+  const showSites = role !== "site_manager";
   const requestHasNoEmail = request !== undefined && !request.email?.trim();
 
   useEffect(() => {
@@ -93,8 +100,10 @@ export function InviteForm({
 
   function chooseRole(next: InviteRole) {
     setRole(next);
-    // Switching to collector keeps at most one of the selected sites.
+    // Switching to collector keeps at most one of the selected sites; a
+    // site manager gets none.
     if (next === "collector") setSelectedSiteIds((current) => current.slice(0, 1));
+    if (next === "site_manager") setSelectedSiteIds([]);
   }
 
   async function submit() {
@@ -124,17 +133,13 @@ export function InviteForm({
       setFormError("Choose the collector's site (their group).");
       return;
     }
-    if (sitesRequired && selectedSiteIds.length === 0) {
-      setFormError("Site managers must be assigned at least one site.");
-      return;
-    }
 
     setFormError(null);
     const error = await onSubmit({
       email: emailResult.data.toLowerCase(),
       fullName: nameResult.data,
       role,
-      siteIds: selectedSiteIds,
+      siteIds: showSites ? selectedSiteIds : [],
     });
     if (error) setFormError(error);
   }
@@ -182,51 +187,52 @@ export function InviteForm({
         })}
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>
-          {singleSite ? "Site (exactly one)" : sitesRequired ? "Assigned sites (at least one)" : "Assigned sites (optional)"}
-        </Text>
-        <Text style={styles.helper}>
-          {singleSite
-            ? "A collector's group is their site. Choose one."
-            : sitesRequired
-              ? "Select every site this person works at."
-              : "Recyclers do not need a site."}
-        </Text>
-        {siteNotice ? <Message tone="error">{siteNotice}</Message> : null}
+      {showSites ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{singleSite ? "Site (exactly one)" : "Assigned sites (optional)"}</Text>
+          <Text style={styles.helper}>
+            {singleSite ? "A collector's group is their site. Choose one." : "Recyclers do not need a site."}
+          </Text>
+          {siteNotice ? <Message tone="error">{siteNotice}</Message> : null}
 
-        {isLoadingSites ? (
-          <ActivityIndicator color={uiColors.primary} />
-        ) : siteError ? (
-          <Message tone="error">{siteError}</Message>
-        ) : sites.length === 0 ? (
-          <Message>No active sites are available.</Message>
-        ) : (
-          sites.map((site) => {
-            const selected = selectedSiteIds.includes(site.id);
-            return (
-              <Pressable
-                key={site.id}
-                accessibilityRole={singleSite ? "radio" : "checkbox"}
-                accessibilityState={{ checked: selected }}
-                onPress={() => toggleSite(site.id)}
-                style={[styles.siteOption, selected ? styles.siteOptionSelected : null]}
-              >
-                {singleSite ? (
-                  <View style={[styles.radio, styles.siteRadio, selected ? styles.radioSelected : null]} />
-                ) : (
-                  <View style={[styles.checkbox, selected ? styles.checkboxSelected : null]}>
-                    {selected ? <Text style={styles.checkmark}>✓</Text> : null}
-                  </View>
-                )}
-                <Text style={styles.siteName}>{site.name}</Text>
-              </Pressable>
-            );
-          })
-        )}
+          {isLoadingSites ? (
+            <ActivityIndicator color={c.primary} />
+          ) : siteError ? (
+            <Message tone="error">{siteError}</Message>
+          ) : sites.length === 0 ? (
+            <Message>No active sites are available.</Message>
+          ) : (
+            sites.map((site) => {
+              const selected = selectedSiteIds.includes(site.id);
+              return (
+                <Pressable
+                  key={site.id}
+                  accessibilityRole={singleSite ? "radio" : "checkbox"}
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => toggleSite(site.id)}
+                  style={[styles.siteOption, selected ? styles.siteOptionSelected : null]}
+                >
+                  {singleSite ? (
+                    <View style={[styles.radio, styles.siteRadio, selected ? styles.radioSelected : null]} />
+                  ) : (
+                    <View style={[styles.checkbox, selected ? styles.checkboxSelected : null]}>
+                      {selected ? <Text style={styles.checkmark}>✓</Text> : null}
+                    </View>
+                  )}
+                  <Text style={styles.siteName}>{site.name}</Text>
+                </Pressable>
+              );
+            })
+          )}
 
-        <Text style={styles.selectionCount}>{selectedSiteIds.length} site(s) selected</Text>
-      </View>
+          <Text style={styles.selectionCount}>{selectedSiteIds.length} site(s) selected</Text>
+        </View>
+      ) : (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Sites</Text>
+          <Text style={styles.helper}>Site managers confirm deliveries from every site, so no site is needed.</Text>
+        </View>
+      )}
 
       {formError ? <Message tone="error">{formError}</Message> : null}
 
@@ -240,51 +246,52 @@ export function InviteForm({
   );
 }
 
-const styles = StyleSheet.create({
-  section: uiStyles.fieldGroup,
-  sectionTitle: uiStyles.sectionHeading,
-  helper: uiStyles.meta,
-  option: {
-    alignItems: "center",
-    backgroundColor: uiColors.white,
-    borderColor: uiColors.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    padding: 16,
-  },
-  optionSelected: { borderColor: uiColors.primary, borderWidth: 2 },
-  optionContent: { flex: 1, gap: 4 },
-  optionTitle: { color: uiColors.text, fontSize: 15, fontWeight: "700" },
-  optionDescription: { color: uiColors.muted, fontSize: 13 },
-  radio: { borderColor: uiColors.border, borderRadius: 10, borderWidth: 2, height: 20, marginLeft: 12, width: 20 },
-  siteRadio: { marginLeft: 0 },
-  radioSelected: { backgroundColor: uiColors.primary, borderColor: uiColors.primary },
-  siteOption: {
-    alignItems: "center",
-    backgroundColor: uiColors.white,
-    borderColor: uiColors.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  siteOptionSelected: { borderColor: uiColors.primary },
-  checkbox: {
-    alignItems: "center",
-    borderColor: uiColors.border,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    height: 21,
-    justifyContent: "center",
-    width: 21,
-  },
-  checkboxSelected: { backgroundColor: uiColors.primary, borderColor: uiColors.primary },
-  checkmark: { color: uiColors.white, fontSize: 14, fontWeight: "800" },
-  siteName: { color: uiColors.text, flex: 1, fontSize: 14, fontWeight: "500" },
-  selectionCount: { color: uiColors.muted, fontSize: 13 },
-});
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    section: uiStylesOf(c).fieldGroup,
+    sectionTitle: uiStylesOf(c).sectionHeading,
+    helper: uiStylesOf(c).meta,
+    option: {
+      alignItems: "center",
+      backgroundColor: c.surface,
+      borderColor: c.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      padding: 16,
+    },
+    optionSelected: { borderColor: c.primary, borderWidth: 2 },
+    optionContent: { flex: 1, gap: 4 },
+    optionTitle: { color: c.text, fontSize: 15, fontWeight: "700" },
+    optionDescription: { color: c.muted, fontSize: 13 },
+    radio: { borderColor: c.border, borderRadius: 10, borderWidth: 2, height: 20, marginLeft: 12, width: 20 },
+    siteRadio: { marginLeft: 0 },
+    radioSelected: { backgroundColor: c.primary, borderColor: c.primary },
+    siteOption: {
+      alignItems: "center",
+      backgroundColor: c.surface,
+      borderColor: c.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 48,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    siteOptionSelected: { borderColor: c.primary },
+    checkbox: {
+      alignItems: "center",
+      borderColor: c.border,
+      borderRadius: 5,
+      borderWidth: 1.5,
+      height: 21,
+      justifyContent: "center",
+      width: 21,
+    },
+    checkboxSelected: { backgroundColor: c.primary, borderColor: c.primary },
+    checkmark: { color: c.onPrimary, fontSize: 14, fontWeight: "800" },
+    siteName: { color: c.text, flex: 1, fontSize: 14, fontWeight: "500" },
+    selectionCount: { color: c.muted, fontSize: 13 },
+  });

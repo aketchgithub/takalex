@@ -1,30 +1,28 @@
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { EvidenceCamera, type CapturedPhoto } from "@/components/EvidenceCamera";
-import {
-  Field,
-  InlineLink,
-  Message,
-  PrimaryButton,
-  Screen,
-  SecondaryButton,
-  type ScreenScrollView,
-  uiColors,
-  uiStyles,
-} from "@/components/Ui";
+import Feather from "@/components/Feather";
+import { Field, InlineLink, Message, PrimaryButton, Screen, type ScreenScrollView, SecondaryButton, uiStylesOf } from "@/components/Ui";
 import { loadCollectorContext, type CollectorContext } from "@/lib/collectorContext";
 import { getOutboxRow, saveSubmission } from "@/lib/outbox";
 import { deleteTemporaryPhoto } from "@/lib/outbox/photo";
-import { formatDateTime, submitOutcome, type Notice } from "@/lib/outbox/presentation";
+import { PHOTO_SLOTS, submissionPhotos, type PhotoSlot } from "@/lib/outbox/photoSlots";
+import type { PhotoKind } from "@/lib/outbox/types";
+import { formatDateTime, noticeAutoDismissMs, submitOutcome, type Notice } from "@/lib/outbox/presentation";
 import { normalizeReportedWeight } from "@/lib/outbox/validation";
 import { locationMessage, useDeliveryLocation } from "@/lib/useDeliveryLocation";
 import { useAuthStore } from "@/stores/authStore";
+import { radius, type, type Palette } from "@/theme/tokens";
+import { useFontSize } from "@/theme/useFontSize";
+import { useColors, useThemedStyles } from "@/theme/useTheme";
 
 const WEIGHT_ERROR = "Enter a weight above 0 kg with at most two decimals, for example 12.5.";
 
 export default function NewDeliveryScreen() {
+  const c = useColors();
+  const styles = useThemedStyles(makeStyles);
   const router = useRouter();
   const profile = useAuthStore((state) => state.profile);
 
@@ -35,8 +33,10 @@ export default function NewDeliveryScreen() {
   const [selectedCode, setMaterialCode] = useState<string | null>(null);
   const [weight, setWeight] = useState("");
   const [weightError, setWeightError] = useState<string | undefined>();
-  const [photo, setPhoto] = useState<CapturedPhoto | null>(null);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  // The whole load (required), the scale reading and a close-up (optional).
+  const [photos, setPhotos] = useState<Partial<Record<PhotoKind, CapturedPhoto>>>({});
+  const [cameraFor, setCameraFor] = useState<PhotoKind | null>(null);
+  const chosen = submissionPhotos<CapturedPhoto>(photos);
 
   const [phase, setPhase] = useState<"idle" | "locating" | "saving">("idle");
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -46,6 +46,16 @@ export default function NewDeliveryScreen() {
   const dismissedSubmission = useRef(0);
 
   const location = useDeliveryLocation();
+  const fs = useFontSize();
+
+  // A success notice ("Uploaded…") disappears by itself; errors and
+  // "waiting to upload" stay (lib/outbox/presentation.ts).
+  useEffect(() => {
+    const ms = noticeAutoDismissMs(notice);
+    if (ms === null) return;
+    const timer = setTimeout(() => setNotice((current) => (current === notice ? null : current)), ms);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // The result of a submit is shown at the top of the form.
   const scrollRef = useRef<ScreenScrollView | null>(null);
@@ -77,26 +87,42 @@ export default function NewDeliveryScreen() {
     setNotice((current) => (current && current.tone !== "error" ? null : current));
   };
 
-  const onCaptured = useCallback((captured: CapturedPhoto) => {
-    setPhoto((previous) => {
-      if (previous) deleteTemporaryPhoto(previous.uri);
-      return captured;
-    });
-    setCameraOpen(false);
-  }, []);
+  const onCaptured = useCallback(
+    (captured: CapturedPhoto) => {
+      if (!cameraFor) return;
+      const kind = cameraFor;
+      setPhotos((previous) => {
+        const old = previous[kind];
+        if (old) deleteTemporaryPhoto(old.uri);
+        return { ...previous, [kind]: captured };
+      });
+      setCameraFor(null);
+    },
+    [cameraFor],
+  );
 
-  const openCamera = () => {
+  const openCamera = (kind: PhotoKind) => {
     startNext();
-    setCameraOpen(true);
+    setCameraFor(kind);
+  };
+
+  const removePhoto = (kind: PhotoKind) => {
+    setPhotos((previous) => {
+      const old = previous[kind];
+      if (old) deleteTemporaryPhoto(old.uri);
+      const next = { ...previous };
+      delete next[kind];
+      return next;
+    });
   };
 
   const site = context?.site ?? null;
   // Only a material that is currently offered counts as selected.
   const materialCode = context?.materials.some((m) => m.code === selectedCode) ? selectedCode : null;
-  const canSubmit = Boolean(site && materialCode && photo) && phase === "idle";
+  const canSubmit = Boolean(site && materialCode && chosen) && phase === "idle";
 
   const submit = async () => {
-    if (submitting.current || !site || !materialCode || !photo) return;
+    if (submitting.current || !site || !materialCode || !chosen) return;
     if (!normalizeReportedWeight(weight)) {
       setWeightError(WEIGHT_ERROR);
       return;
@@ -115,9 +141,10 @@ export default function NewDeliveryScreen() {
         siteId: site.id,
         materialCode,
         reportedWeight: weight,
-        capturedAt: photo.capturedAt,
+        capturedAt: chosen.load.capturedAt,
         location: deviceLocation,
-        photoUri: photo.uri,
+        photoUri: chosen.load.uri,
+        extraPhotos: chosen.extras,
       });
     } catch (error: unknown) {
       showNotice({
@@ -133,7 +160,7 @@ export default function NewDeliveryScreen() {
     // Safely on the phone: clear the form for the next delivery, then report
     // the upload result (unless a newer delivery has been saved since).
     showNotice({ tone: "info", text: "Saved on this phone, uploading…" });
-    setPhoto(null);
+    setPhotos({});
     setWeight("");
     setMaterialCode(null);
     location.refresh();
@@ -147,7 +174,7 @@ export default function NewDeliveryScreen() {
 
   if (!context) {
     return (
-      <Screen align="top" title="New delivery" subtitle="Collector account">
+      <Screen align="top" title="Record a delivery">
         {contextError ? (
           <>
             <Message tone="error">{contextError}</Message>
@@ -170,8 +197,8 @@ export default function NewDeliveryScreen() {
     <Screen
       align="top"
       scrollRef={scrollRef}
-      title="New delivery"
-      subtitle="Record what you delivered, then take a photo of it."
+      title="Record a delivery"
+      subtitle="Choose the material, enter the weight and photograph the load."
     >
       {notice ? (
         <View style={[styles.noticeCard, notice.tone === "error" ? styles.noticeCardError : null]}>
@@ -181,10 +208,14 @@ export default function NewDeliveryScreen() {
       ) : null}
 
       <View style={styles.card}>
-        <Text style={styles.label}>Site</Text>
-        {site ? (
-          <Text style={styles.value}>{site.name}</Text>
-        ) : (
+        <View style={styles.siteRow}>
+          <Feather color={c.primary} name="map-pin" size={20} />
+          <View style={styles.siteText}>
+            <Text style={styles.label}>Site</Text>
+            {site ? <Text style={[styles.value, { fontSize: fs(type.cardTitle) }]}>{site.name}</Text> : null}
+          </View>
+        </View>
+        {site ? null : (
           <Message tone="error">{context.siteProblem}</Message>
         )}
         {context.source === "cache" ? (
@@ -213,8 +244,8 @@ export default function NewDeliveryScreen() {
                   }}
                   style={[styles.option, selected ? styles.optionSelected : null]}
                 >
-                  <Text style={[styles.optionText, selected ? styles.optionTextSelected : null]}>
-                    {material.displayName}
+                  <Text style={[styles.optionText, selected ? styles.optionTextSelected : null, { fontSize: fs(14) }]}>
+                    {selected ? `✓ ${material.displayName}` : material.displayName}
                   </Text>
                 </Pressable>
               );
@@ -240,20 +271,31 @@ export default function NewDeliveryScreen() {
       />
 
       <View style={styles.section}>
-        <Text style={styles.label}>Photo</Text>
-        {photo ? (
-          <>
-            <Image
-              accessibilityLabel="Photo of the delivery"
-              source={{ uri: photo.uri }}
-              style={[styles.preview, { aspectRatio: photo.width / photo.height || 0.75 }]}
-            />
-            <SecondaryButton label="Retake" onPress={openCamera} />
-          </>
-        ) : (
-          <SecondaryButton label="Take photo" onPress={openCamera} />
-        )}
-        <Text style={styles.hint}>{locationMessage(location.state)}</Text>
+        <Text style={styles.label}>Photos</Text>
+        {PHOTO_SLOTS.map((slot) => (
+          <PhotoSlotView
+            key={slot.kind}
+            onRemove={() => removePhoto(slot.kind)}
+            onTake={() => openCamera(slot.kind)}
+            photo={photos[slot.kind] ?? null}
+            slot={slot}
+          />
+        ))}
+        <View style={styles.locationRow}>
+          <Feather
+            color={location.state.status === "ready" ? c.success : c.muted}
+            name={location.state.status === "unavailable" ? "map-pin" : location.state.status === "ready" ? "check-circle" : "loader"}
+            size={16}
+          />
+          <Text style={[styles.hint, styles.locationText, { fontSize: fs(type.meta) }]}>{locationMessage(location.state)}</Text>
+        </View>
+        {location.state.status === "unavailable" ? (
+          location.state.reason === "blocked" ? (
+            <InlineLink label="Open settings" onPress={() => void Linking.openSettings()} />
+          ) : (
+            <InlineLink label="Try again" onPress={location.refresh} />
+          )
+        ) : null}
       </View>
 
       <PrimaryButton
@@ -262,28 +304,112 @@ export default function NewDeliveryScreen() {
         disabled={!canSubmit}
         onPress={() => void submit()}
       />
-      {(!photo || !materialCode) && (!notice || notice.tone === "error") ? (
-        <Text style={styles.hint}>Choose a material, enter the weight and take a photo to submit.</Text>
+      {(!chosen || !materialCode) && (!notice || notice.tone === "error") ? (
+        <Text style={styles.hint}>Choose a material, enter the weight and photograph the whole load to submit.</Text>
       ) : null}
 
-      <EvidenceCamera visible={cameraOpen} onCaptured={onCaptured} onCancel={() => setCameraOpen(false)} />
+      <EvidenceCamera
+        onCancel={() => setCameraFor(null)}
+        onCaptured={onCaptured}
+        title={PHOTO_SLOTS.find((slot) => slot.kind === cameraFor)?.cameraTitle}
+        visible={cameraFor !== null}
+      />
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  card: uiStyles.card,
-  // Saved or uploaded: green card. A failure: red border.
-  noticeCard: { ...uiStyles.card, backgroundColor: "#e3f1e7", borderColor: uiColors.primary, borderWidth: 1.5 },
-  noticeCardError: { backgroundColor: uiColors.white, borderColor: uiColors.danger },
-  section: uiStyles.fieldGroup,
-  label: uiStyles.fieldLabel,
-  value: uiStyles.sectionHeading,
-  hint: uiStyles.meta,
-  options: uiStyles.chipRow,
-  option: uiStyles.chip,
-  optionSelected: uiStyles.chipSelected,
-  optionText: uiStyles.chipText,
-  optionTextSelected: uiStyles.chipTextSelected,
-  preview: { backgroundColor: uiColors.border, borderRadius: 12, width: "100%" },
-});
+// One photo: a dashed "take" box until it is taken, then the preview with
+// Retake (and Remove for the optional ones).
+function PhotoSlotView({
+  slot,
+  photo,
+  onTake,
+  onRemove,
+}: {
+  slot: PhotoSlot;
+  photo: CapturedPhoto | null;
+  onTake: () => void;
+  onRemove: () => void;
+}) {
+  const c = useColors();
+  const styles = useThemedStyles(makeStyles);
+  const fs = useFontSize();
+  if (photo) {
+    return (
+      <View style={styles.slot}>
+        <Text style={[styles.slotTitle, { fontSize: fs(type.body) }]}>{slot.title}</Text>
+        <Image
+          accessibilityLabel={`Photo: ${slot.title}`}
+          source={{ uri: photo.uri }}
+          style={[slot.required ? styles.preview : styles.previewSmall, { aspectRatio: photo.width / photo.height || 0.75 }]}
+        />
+        <View style={styles.slotActions}>
+          <View style={styles.slotAction}>
+            <SecondaryButton label="Retake" onPress={onTake} />
+          </View>
+          {slot.required ? null : (
+            <View style={styles.slotAction}>
+              <SecondaryButton label="Remove" onPress={onRemove} tone="danger" />
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityHint={slot.hint}
+      accessibilityLabel={`Take photo: ${slot.title}${slot.required ? ", required" : ", optional"}`}
+      accessibilityRole="button"
+      onPress={onTake}
+      style={({ pressed }) => [styles.photoBox, slot.required ? null : styles.photoBoxOptional, pressed ? styles.photoBoxPressed : null]}
+    >
+      <Feather color={c.primary} name="camera" size={slot.required ? 28 : 22} />
+      <Text style={[styles.photoTitle, { fontSize: fs(type.body) }]}>{slot.title}</Text>
+      <Text style={[styles.hint, styles.center, { fontSize: fs(type.meta) }]}>{slot.hint}</Text>
+    </Pressable>
+  );
+}
+
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    card: uiStylesOf(c).card,
+    // Saved or uploaded: green card. A failure: red border.
+    noticeCard: { ...uiStylesOf(c).card, backgroundColor: c.primarySoft, borderColor: c.primary, borderWidth: 1.5 },
+    noticeCardError: { backgroundColor: c.surface, borderColor: c.danger },
+    section: uiStylesOf(c).fieldGroup,
+    label: uiStylesOf(c).fieldLabel,
+    value: uiStylesOf(c).sectionHeading,
+    hint: uiStylesOf(c).meta,
+    options: uiStylesOf(c).chipRow,
+    option: uiStylesOf(c).chip,
+    optionSelected: uiStylesOf(c).chipSelected,
+    optionText: uiStylesOf(c).chipText,
+    optionTextSelected: uiStylesOf(c).chipTextSelected,
+    preview: { backgroundColor: c.border, borderRadius: 12, width: "100%" },
+    siteRow: { alignItems: "center", flexDirection: "row", gap: 12 },
+    siteText: { flex: 1, gap: 2 },
+    photoBox: {
+      alignItems: "center",
+      backgroundColor: c.surface,
+      borderColor: c.inputBorder,
+      borderRadius: radius.lg,
+      borderStyle: "dashed",
+      borderWidth: 1.5,
+      gap: 4,
+      justifyContent: "center",
+      minHeight: 128,
+      padding: 16,
+    },
+    photoBoxOptional: { minHeight: 88 },
+    photoBoxPressed: { backgroundColor: c.primarySoft },
+    previewSmall: { backgroundColor: c.border, borderRadius: 12, maxHeight: 220, width: "100%" },
+    slot: { gap: 8 },
+    slotTitle: { color: c.text, fontWeight: "700" },
+    slotActions: { flexDirection: "row", gap: 12 },
+    slotAction: { flex: 1 },
+    center: { textAlign: "center" },
+    photoTitle: { color: c.primary, fontWeight: "700" },
+    locationRow: { alignItems: "flex-start", flexDirection: "row", gap: 8 },
+    locationText: { flex: 1 },
+  });

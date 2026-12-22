@@ -1,18 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { AccountSummary } from "@/components/AccountSummary";
 import { FilterChips } from "@/components/FilterChips";
 import { MaterialTotalsCard } from "@/components/MaterialTotalsCard";
-import { InlineLink, Message, Screen, uiStyles } from "@/components/Ui";
+import { InlineLink, Message, Screen, uiStylesOf } from "@/components/Ui";
 import { getPublicSiteOptions, type PublicSiteOption } from "@/lib/access";
-import { DATE_PRESETS, presetRange, rangeLabel, totalsHeading, type DatePreset } from "@/lib/recycler/model";
+import { firstName, greeting } from "@/lib/collectorView";
+import {
+  DATE_PRESETS,
+  presetRange,
+  rangeLabel,
+  TOTALS_HEADING,
+  totalsScope,
+  updatedLabel,
+  type DatePreset,
+} from "@/lib/recycler/model";
 import { useMaterialTotals } from "@/lib/recycler/useMaterialTotals";
 import { useAuthStore } from "@/stores/authStore";
+import type { Palette } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/useTheme";
 
 const ALL_SITES = "all";
 
 export default function RecyclerHome() {
+  const styles = useThemedStyles(makeStyles);
   const profile = useAuthStore((state) => state.profile);
   const [siteOptions, setSiteOptions] = useState<PublicSiteOption[]>([]);
   const [siteError, setSiteError] = useState<string | null>(null);
@@ -58,14 +69,14 @@ export default function RecyclerHome() {
   return (
     <Screen
       align="top"
-      title={`Hello${profile?.full_name ? `, ${profile.full_name}` : ""}`}
+      title={firstName(profile?.full_name) ? `${greeting(now)}, ${firstName(profile?.full_name)}` : greeting(now)}
       subtitle="Sorted material approved and weighed at Chemolex sites."
       refreshing={totals.refreshing}
       onRefresh={refresh}
     >
       <View style={styles.filters}>
         <Text style={styles.label}>Site</Text>
-        <FilterChips options={siteChips} value={site} onChange={setSite} />
+        <FilterChips options={siteChips} value={site} onChange={setSite} scrollable />
         {siteError ? (
           <>
             <Message tone="error">{siteError}</Message>
@@ -84,21 +95,25 @@ export default function RecyclerHome() {
       </View>
 
       <MaterialTotalsCard
-        heading={totalsHeading(preset)}
-        note={`${siteName}. ${rangeLabel(range)} Totals add up approved deliveries; no sales or pickups are deducted.`}
+        heading={TOTALS_HEADING}
+        scope={totalsScope(siteName, preset)}
+        note={`${rangeLabel(range)} Totals add up approved deliveries; no sales or pickups are deducted.`}
         state={totals.state}
         updating={totals.updating}
+        totalLabel="Total approved weight"
+        emptyText="Nothing approved yet for this site and period. Totals appear here after a site manager weighs and approves a delivery."
       />
       {totals.state.status === "error" ? <InlineLink label="Try again" onPress={refresh} /> : null}
-      <Text style={styles.hint}>Pull down to refresh.</Text>
-
-      <AccountSummary noSitesText="None. Recyclers do not need a site assignment." />
+      <Text style={styles.hint}>
+        {totals.updatedAt ? `${updatedLabel(totals.updatedAt)} · ` : ""}Pull down to refresh.
+      </Text>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  filters: uiStyles.fieldGroup,
-  label: uiStyles.fieldLabel,
-  hint: uiStyles.meta,
-});
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    filters: { ...uiStylesOf(c).card, gap: 8 },
+    label: uiStylesOf(c).fieldLabel,
+    hint: uiStylesOf(c).meta,
+  });

@@ -1,51 +1,36 @@
 import { router } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 
-import { AccountSummary } from "@/components/AccountSummary";
-import { MaterialTotalsCard } from "@/components/MaterialTotalsCard";
-import { PrimaryButton, Screen, SecondaryButton, uiStyles } from "@/components/Ui";
-import { rangeLabel, totalsHeading } from "@/lib/recycler/model";
-import { useMaterialTotals } from "@/lib/recycler/useMaterialTotals";
+import { AdminDashboard } from "@/components/dashboard/AdminDashboard";
+import { Screen, SecondaryButton, uiStylesOf, useUiStyles } from "@/components/Ui";
+import { useLiveRefresh } from "@/lib/admin/useLiveRefresh";
+import type { Palette } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/useTheme";
 
+// The admin dashboard (change 6). It refreshes by itself when a delivery is
+// submitted or reviewed; pulling down refreshes it at once.
 export default function AdminOverview() {
-  // All sites, all time: the same numbers recyclers see by default.
-  const totals = useMaterialTotals(null, null, null);
+  const ui = useUiStyles();
+  const styles = useThemedStyles(makeStyles);
+  const live = useLiveRefresh();
 
   return (
-    <Screen
-      align="top"
-      title="Admin overview"
-      subtitle="Manage invitations and access requests."
-      refreshing={totals.refreshing}
-      onRefresh={totals.reload}
-    >
+    <Screen align="top" onRefresh={live.refreshNow} subtitle="Deliveries, weights and activity across every site." title="Dashboard">
+      <AdminDashboard live={live} />
       <View style={styles.card}>
-        <Text accessibilityRole="header" style={uiStyles.sectionHeading}>
-          Quick actions
+        <Text accessibilityRole="header" style={ui.sectionHeading}>
+          Materials
         </Text>
-        <PrimaryButton
-          label="Review access requests"
-          onPress={() => router.push("/(admin)/(tabs)/access-requests")}
-        />
-        <SecondaryButton
-          label="Invite a team member"
-          onPress={() => router.push("/(admin)/(tabs)/invite")}
-        />
-        <SecondaryButton
-          label="Manage invitations"
-          onPress={() => router.push("/(admin)/(tabs)/invitations")}
-        />
+        <Text style={ui.meta}>Add, rename, reorder or retire the materials collectors can record.</Text>
+        {/* Not a tab, so it is opened from here. "as any": the generated route
+            types only learn new routes when Expo next starts. */}
+        <SecondaryButton label="Manage materials" onPress={() => router.push("/(admin)/materials" as any)} />
       </View>
-      <MaterialTotalsCard
-        heading={totalsHeading("all")}
-        note={`All sites. ${rangeLabel({ from: null, to: null })} Pull down to refresh.`}
-        state={totals.state}
-      />
-      <AccountSummary showSites={false} />
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  card: { ...uiStyles.card, gap: 12 },
-});
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    card: { ...uiStylesOf(c).card, gap: 12 },
+  });

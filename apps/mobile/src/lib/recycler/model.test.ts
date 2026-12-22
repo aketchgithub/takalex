@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  barFraction,
   formatTotalKg,
   hasAnyMaterial,
   nairobiDate,
@@ -10,6 +11,8 @@ import {
   rangeLabel,
   totalKg,
   totalsHeading,
+  totalsScope,
+  updatedLabel,
   type MaterialTotal,
 } from "./model.ts";
 
@@ -48,6 +51,18 @@ describe("headings and range labels", () => {
     assert.equal(totalsHeading("last30"), "Approved, verified material (last 30 days)");
   });
 
+  it("names the site and period the totals cover", () => {
+    assert.equal(totalsScope("All sites", "all"), "All sites · All time");
+    assert.equal(totalsScope("Kariadudu", "month"), "Kariadudu · This month");
+    assert.equal(totalsScope("Ng'omong'o", "last30"), "Ng'omong'o · Last 30 days");
+  });
+
+  it("gives the update time in Nairobi time, whatever the phone's zone", () => {
+    assert.equal(updatedLabel(at("2026-11-16T16:05:00Z")), "Updated 19:05");
+    assert.equal(updatedLabel(at("2026-11-16T21:30:00Z")), "Updated 00:30"); // next day in Nairobi
+    assert.equal(updatedLabel(at("2026-11-16T06:07:59Z")), "Updated 09:07");
+  });
+
   it("describes the range in Nairobi time", () => {
     assert.equal(rangeLabel({ from: null, to: null }), "Every approved delivery so far.");
     assert.equal(rangeLabel({ from: "2026-11-01", to: "2026-11-10" }), "Verified 1 Nov 2026 to 10 Nov 2026 (Nairobi time).");
@@ -75,5 +90,21 @@ describe("totals and formatting", () => {
   it("knows when there is nothing yet", () => {
     assert.equal(hasAnyMaterial(rows([0, 0])), false);
     assert.equal(hasAnyMaterial(rows([0, 0.01])), true);
+  });
+});
+
+describe("barFraction", () => {
+  const rows = (weights: number[]): MaterialTotal[] =>
+    weights.map((w, i) => ({ code: `M${i}`, displayName: `M${i}`, sortOrder: i, verifiedWeightKg: w }));
+
+  it("is the share of the largest material", () => {
+    const list = rows([10, 5, 0]);
+    assert.equal(barFraction(10, list), 1);
+    assert.equal(barFraction(5, list), 0.5);
+    assert.equal(barFraction(0, list), 0);
+  });
+  it("shows a sliver for a tiny weight and nothing when all are zero", () => {
+    assert.equal(barFraction(0.01, rows([1000, 0.01])), 0.02);
+    assert.equal(barFraction(0, rows([0, 0])), 0);
   });
 });

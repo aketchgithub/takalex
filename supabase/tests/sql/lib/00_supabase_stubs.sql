@@ -21,7 +21,8 @@ CREATE TABLE auth.users (
   email_confirmed_at TIMESTAMPTZ,
   raw_user_meta_data JSONB DEFAULT '{}'::jsonb,
   deleted_at TIMESTAMPTZ,
-  banned_until TIMESTAMPTZ
+  banned_until TIMESTAMPTZ,
+  last_sign_in_at TIMESTAMPTZ
 );
 
 -- Same lookup order as Supabase's auth.uid(): the legacy single-claim
@@ -77,3 +78,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+
+-- Realtime: the publication Supabase creates for postgres_changes, so
+-- migration 017 can add collection_events to it as on the real stack.
+CREATE PUBLICATION supabase_realtime;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 
-import { Field, Message, PrimaryButton, Screen, uiColors } from "@/components/Ui";
+import { AuthScreen } from "@/components/AuthScreen";
 import {
   getPublicSiteOptions,
   submitAccessRequest,
@@ -10,6 +10,9 @@ import {
   type AccessRequestRole,
   type PublicSiteOption,
 } from "@/lib/access";
+import { Field, Message, PrimaryButton, uiStylesOf } from "@/components/Ui";
+import type { Palette } from "@/theme/tokens";
+import { useColors, useThemedStyles } from "@/theme/useTheme";
 
 const ROLE_OPTIONS: { value: AccessRequestRole; label: string }[] = [
   { value: "collector", label: "Collector" },
@@ -18,6 +21,8 @@ const ROLE_OPTIONS: { value: AccessRequestRole; label: string }[] = [
 ];
 
 export default function RequestAccessScreen() {
+  const c = useColors();
+  const styles = useThemedStyles(makeStyles);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -120,10 +125,10 @@ export default function RequestAccessScreen() {
   };
 
   return (
-    <Screen
-      topLink={{ label: "‹ Back to home", onPress: () => router.dismissTo("/") }}
+    <AuthScreen
+      footer={{ label: "Back to home", onPress: () => router.dismissTo("/") }}
       title="Request access"
-      subtitle="Public discovery is open, but operational access is controlled through a verified invitation flow."
+      subtitle="Tell us who you are. An administrator reviews each request and sends an invitation code if it is approved."
     >
       <Field
         label="Full name"
@@ -194,7 +199,7 @@ export default function RequestAccessScreen() {
           <Text style={styles.hint}>Each waste picker group has the same name as its site.</Text>
         ) : null}
         {sitesLoading ? (
-          <ActivityIndicator color={uiColors.primary} />
+          <ActivityIndicator color={c.primary} />
         ) : sitesError ? (
           <>
             <Message tone="error">{sitesError}</Message>
@@ -247,60 +252,34 @@ export default function RequestAccessScreen() {
         placeholder="Referral or workplace"
       />
       {error ? <Message tone="error">{error}</Message> : null}
-      {status ? <Message>{status}</Message> : null}
+      {status ? <Message tone="success">{status}</Message> : null}
       <PrimaryButton
         label="Submit request"
         loading={loading}
         onPress={() => void submit()}
       />
-      <PrimaryButton label="Back to home" onPress={() => router.dismissTo("/")} />
-    </Screen>
+    </AuthScreen>
   );
 }
 
 // Matches the Field label and input styling in src/components/Ui.tsx.
-const styles = StyleSheet.create({
-  roleField: {
-    gap: 7,
-  },
-  roleLabel: {
-    color: uiColors.text,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  hint: {
-    color: uiColors.muted,
-    fontSize: 13,
-  },
-  roleOptions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  roleOption: {
-    alignItems: "center",
-    backgroundColor: uiColors.white,
-    borderColor: uiColors.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexGrow: 1,
-    justifyContent: "center",
-    minHeight: 48,
-    paddingHorizontal: 14,
-  },
-  roleOptionSelected: {
-    backgroundColor: uiColors.primary,
-    borderColor: uiColors.primary,
-  },
-  roleOptionPressed: {
-    opacity: 0.85,
-  },
-  roleOptionText: {
-    color: uiColors.text,
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  roleOptionTextSelected: {
-    color: uiColors.white,
-  },
-});
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    roleField: {
+      gap: 6,
+    },
+    roleLabel: uiStylesOf(c).fieldLabel,
+    hint: uiStylesOf(c).meta,
+    roleOptions: uiStylesOf(c).chipRow,
+    roleOption: {
+      ...uiStylesOf(c).chip,
+      alignItems: "center",
+      flexGrow: 1,
+    },
+    roleOptionSelected: uiStylesOf(c).chipSelected,
+    roleOptionPressed: {
+      opacity: 0.85,
+    },
+    roleOptionText: uiStylesOf(c).chipText,
+    roleOptionTextSelected: uiStylesOf(c).chipTextSelected,
+  });

@@ -1,12 +1,14 @@
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { FilterChips } from "@/components/FilterChips";
 import { InvitationCodeCard, type IssuedInvitation } from "@/components/InvitationCodeCard";
-import { Card, Row, reviewStyles } from "@/components/ReviewUi";
-import { INVITATION_TONES, StatusRow } from "@/components/StatusBadge";
-import { InlineLink, Message, Screen, SecondaryButton } from "@/components/Ui";
+import { CardHeader } from "@/components/AdminList";
+import { PeopleSwitch } from "@/components/PeopleSwitch";
+import { Card, Row } from "@/components/ReviewUi";
+import { INVITATION_TONES } from "@/components/StatusBadge";
+import { InlineLink, Message, PrimaryButton, Screen, SecondaryButton } from "@/components/Ui";
 import { listInvitations, reissueInvitation, revokeInvitation, type InvitationRow } from "@/lib/admin/invitations";
 import {
   INVITATION_FILTERS,
@@ -16,6 +18,7 @@ import {
   invitationDisplayStatus,
   type InvitationFilter,
 } from "@/lib/admin/model";
+import { confirmAction } from "@/lib/dialogs";
 import { formatDateTime } from "@/lib/outbox/presentation";
 import { roleLabels } from "@/types/auth";
 
@@ -74,7 +77,16 @@ export default function InvitationsScreen() {
       : [];
 
   return (
-    <Screen align="top" title="Invitations" subtitle="Expiry is checked against the current time. Codes are never shown again here.">
+    <Screen
+      align="top"
+      title="People"
+      subtitle="Invitations. Codes are shown once, when created or reissued, and never again here."
+      refreshing={false}
+      onRefresh={reload}
+    >
+      <PeopleSwitch current="invitations" />
+      {/* "as any": the generated route types only learn new routes when Expo next starts. */}
+      <PrimaryButton label="Invite a team member" onPress={() => router.push("/(admin)/invite" as any)} />
       <FilterChips options={INVITATION_FILTERS} value={filter} onChange={setFilter} />
       {list.status === "loading" ? <Message>Loading invitations…</Message> : null}
       {list.status === "error" ? (
@@ -88,8 +100,6 @@ export default function InvitationsScreen() {
       {rows.map(({ row, display }) => (
         <InvitationCard key={row.id} row={row} display={display} onChanged={reload} onIssued={setIssued} />
       ))}
-
-      <InlineLink label="Refresh" onPress={reload} />
     </Screen>
   );
 }
@@ -111,52 +121,48 @@ function InvitationCard({
   const name = row.fullName ?? row.email;
 
   const revoke = () => {
-    Alert.alert("Revoke this invitation?", `The code sent to ${row.email} will stop working. You can reissue it later.`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Revoke",
-        style: "destructive",
-        onPress: () => {
-          setBusy("revoke");
-          setError(null);
-          void revokeInvitation(row.id).then((failure) => {
-            setBusy(null);
-            if (failure) setError(failure);
-            else onChanged();
-          });
-        },
-      },
-    ]);
+    void confirmAction({
+      title: "Revoke this invitation?",
+      message: `The code sent to ${row.email} will stop working. You can reissue it later.`,
+      confirmLabel: "Revoke",
+      destructive: true,
+    }).then((ok) => {
+      if (!ok) return;
+      setBusy("revoke");
+      setError(null);
+      void revokeInvitation(row.id).then((failure) => {
+        setBusy(null);
+        if (failure) setError(failure);
+        else onChanged();
+      });
+    });
   };
 
   const reissue = () => {
-    Alert.alert(
-      "Reissue this invitation?",
-      `A new code will be created for ${row.email}, valid for 7 days, and shown once. The old code stays invalid.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Reissue",
-          onPress: () => {
-            setBusy("reissue");
-            setError(null);
-            void reissueInvitation(row.id).then((result) => {
-              setBusy(null);
-              if (!result.ok) setError(result.message);
-              else onIssued({ code: result.issued.code, email: row.email, role: row.role, expiresAt: result.issued.expiresAt });
-            });
-          },
-        },
-      ],
-    );
+    void confirmAction({
+      title: "Reissue this invitation?",
+      message: `A new code will be created for ${row.email}, valid for 7 days, and shown once. The old code stays invalid.`,
+      confirmLabel: "Reissue",
+    }).then((ok) => {
+      if (!ok) return;
+      setBusy("reissue");
+      setError(null);
+      void reissueInvitation(row.id).then((result) => {
+        setBusy(null);
+        if (!result.ok) setError(result.message);
+        else onIssued({ code: result.issued.code, email: row.email, role: row.role, expiresAt: result.issued.expiresAt });
+      });
+    });
   };
 
   return (
     <Card>
-      <Text style={reviewStyles.title}>{name}</Text>
-      {row.fullName ? <Text style={reviewStyles.meta}>{row.email}</Text> : null}
+      <CardHeader
+        title={name}
+        detail={row.fullName ? [row.email] : undefined}
+        badge={{ label: INVITATION_STATUS_LABELS[display], tone: INVITATION_TONES[display] }}
+      />
       <Row label="Role" value={roleLabels[row.role]} />
-      <StatusRow label={INVITATION_STATUS_LABELS[display]} tone={INVITATION_TONES[display]} />
       <Row label="Created" value={formatDateTime(row.createdAt)} />
       {display === "pending" || display === "expired" ? (
         <Row label={display === "expired" ? "Expired" : "Expires"} value={formatDateTime(row.expiresAt)} />

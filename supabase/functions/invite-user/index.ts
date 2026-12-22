@@ -120,15 +120,16 @@ function validateSiteIds(value: unknown): Result<string[]> {
   return { ok: true, data: siteIds };
 }
 
-const SITES_REQUIRED =
-  "Collectors and site managers must be assigned at least one site.";
+const SITES_REQUIRED = "A collector must be assigned a site.";
 // A collector's site is their group (Chemolex, 7 Nov).
 const COLLECTOR_ONE_SITE = "A collector must be assigned exactly one site.";
 
 // Site-count rule per role, checked before any Auth user is created; the
-// database functions enforce the same rule.
+// database functions enforce the same rule. Site managers confirm
+// deliveries from every site (013), so like recyclers they may have none
+// (016).
 function siteCountError(role: InviteRole, siteIds: string[]): string | null {
-  if (role !== "recycler" && siteIds.length === 0) return SITES_REQUIRED;
+  if (role === "collector" && siteIds.length === 0) return SITES_REQUIRED;
   if (role === "collector" && siteIds.length !== 1) return COLLECTOR_ONE_SITE;
   return null;
 }

@@ -1,11 +1,14 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { Card, Row, SectionHeading, reviewStyles } from "@/components/ReviewUi";
+import { Card, Row, SectionHeading } from "@/components/ReviewUi";
 import { DeliveryStatusRow } from "@/components/StatusBadge";
-import { Field, InlineLink, Message, PrimaryButton, Screen, SecondaryButton, uiColors, uiStyles } from "@/components/Ui";
-import { formatDateTime, formatKg } from "@/lib/outbox/presentation";
+import { Field, InlineLink, Message, PrimaryButton, Screen, SecondaryButton, uiStylesOf, useUiStyles } from "@/components/Ui";
+import { friendlyDateTime } from "@/lib/collectorView";
+import { confirmAction, showNotice } from "@/lib/dialogs";
+import { PHOTO_KIND_LABELS } from "@/lib/outbox/photoSlots";
+import { formatKg } from "@/lib/outbox/presentation";
 import {
   fetchVerifiableMaterials,
   getDeliveryDetail,
@@ -24,6 +27,8 @@ import {
   type BreakdownLine,
   type VerifiableMaterial,
 } from "@/lib/review/model";
+import type { Palette } from "@/theme/tokens";
+import { useColors, useThemedStyles } from "@/theme/useTheme";
 
 // A Stack screen: every open pushes a new instance and Back unmounts it, so
 // each visit starts with fresh state, a fresh read and a fresh signed URL.
@@ -47,9 +52,12 @@ type DetailState =
   | { status: "ready"; delivery: DeliveryDetail };
 
 function DeliveryContent({ id }: { id: string }) {
+  const ui = useUiStyles();
   const router = useRouter();
   const [detail, setDetail] = useState<DetailState>({ status: "loading" });
   const [version, setVersion] = useState(0);
+  // For "Today" / "Yesterday": the time this screen was opened.
+  const [now] = useState(() => new Date());
 
   useEffect(() => {
     let active = true;
@@ -100,26 +108,24 @@ function DeliveryContent({ id }: { id: string }) {
   const delivery = detail.delivery;
   return (
     <Screen align="top" brand={false} title={collectorLabel(delivery.collectorName)} subtitle={delivery.siteName ?? "Unknown site"}>
+      <EvidencePhotos delivery={delivery} now={now} />
+
       <Card>
         <DeliveryStatusRow status={delivery.status} rejectionReason={delivery.rejectionReason} />
-        <Row label="Submitted to Takalex" value={formatDateTime(delivery.submittedAt)} />
-        {delivery.verifiedAt ? <Row label="Reviewed" value={formatDateTime(delivery.verifiedAt)} /> : null}
+        <Row label="Submitted" value={friendlyDateTime(delivery.submittedAt, now)} />
+        {delivery.verifiedAt ? <Row label="Reviewed" value={friendlyDateTime(delivery.verifiedAt, now)} /> : null}
       </Card>
 
-      <View style={reviewStyles.section}>
-        <SectionHeading note="Reported by collector. Not verified.">Reported by collector</SectionHeading>
+      <View style={ui.section}>
+        <SectionHeading note="Reported by the collector and their phone. Not verified.">
+          What the collector recorded
+        </SectionHeading>
         <Card>
           <Row label="Material" value={delivery.materialName ?? delivery.materialCode} />
           <Row label="Weight" value={formatKg(delivery.reportedWeightKg)} />
-        </Card>
-      </View>
-
-      <View style={reviewStyles.section}>
-        <SectionHeading note="Recorded by the collector's phone. Not verified.">Device-reported</SectionHeading>
-        <Card>
           <Row
-            label="Capture time"
-            value={delivery.capturedAt ? formatDateTime(delivery.capturedAt) : "Not recorded"}
+            label="Load photo taken"
+            value={delivery.capturedAt ? friendlyDateTime(delivery.capturedAt, now) : "Not recorded"}
           />
           <Row
             label="Location"
@@ -128,8 +134,6 @@ function DeliveryContent({ id }: { id: string }) {
           />
         </Card>
       </View>
-
-      <EvidencePhoto delivery={delivery} />
 
       {delivery.status === "pending" ? (
         <ReviewForm delivery={delivery} onDone={goBack} />
@@ -140,17 +144,34 @@ function DeliveryContent({ id }: { id: string }) {
   );
 }
 
-function EvidencePhoto({ delivery }: { delivery: DeliveryDetail }) {
-  const photo = delivery.evidence[0] ?? null;
-  const storagePath = photo?.storagePath ?? null;
+// Every photo of the delivery, whole load first, each with its label.
+function EvidencePhotos({ delivery, now }: { delivery: DeliveryDetail; now: Date }) {
+  const ui = useUiStyles();
+  const count = delivery.evidence.length;
+  return (
+    <View style={ui.section}>
+      <SectionHeading note={count > 1 ? `${count} photos` : undefined}>{count > 1 ? "Photos" : "Photo"}</SectionHeading>
+      {count === 0 ? <Message>Waiting for the collector’s photo to upload.</Message> : null}
+      {delivery.evidence.map((photo) => (
+        <EvidencePhoto key={photo.storagePath} now={now} photo={photo} />
+      ))}
+    </View>
+  );
+}
+
+function EvidencePhoto({ photo, now }: { photo: DeliveryDetail["evidence"][number]; now: Date }) {
+  const c = useColors();
+  const ui = useUiStyles();
+  const styles = useThemedStyles(makeStyles);
+  const storagePath = photo.storagePath;
+  const label = PHOTO_KIND_LABELS[photo.kind];
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(storagePath !== null);
+  const [loading, setLoading] = useState(true);
   // Bumped by "Reload photo": signs a fresh short-lived URL.
   const [signVersion, setSignVersion] = useState(0);
 
   useEffect(() => {
-    if (!storagePath) return;
     let active = true;
     signEvidenceUrl(storagePath)
       .then((signed) => {
@@ -175,33 +196,26 @@ function EvidencePhoto({ delivery }: { delivery: DeliveryDetail }) {
   };
 
   return (
-    <View style={reviewStyles.section}>
-      <SectionHeading
-        note={photo?.capturedAt ? `Taken ${formatDateTime(photo.capturedAt)} (device-reported)` : undefined}
-      >
-        Photo
-      </SectionHeading>
-      {!photo ? (
-        <Message>Waiting for the collector’s photo to upload.</Message>
+    <View style={styles.photoBlock}>
+      <Text style={styles.photoLabel}>{label}</Text>
+      {photo.capturedAt ? (
+        <Text style={ui.meta}>Taken {friendlyDateTime(photo.capturedAt, now)} (device-reported)</Text>
       ) : null}
-      {loading ? <ActivityIndicator color={uiColors.primary} /> : null}
+      {loading ? <ActivityIndicator color={c.primary} /> : null}
       {error ? <Message tone="error">{error}</Message> : null}
       {url && !loading ? (
         <Image
-          accessibilityLabel="Delivery photo"
+          accessibilityLabel={`Delivery photo: ${label}`}
           resizeMode="contain"
           source={{ uri: url }}
-          style={styles.photo}
+          style={photo.kind === "load" ? styles.photo : styles.photoSmall}
           onError={() => {
             setUrl(null);
             setError("The photo could not be shown (the link may have expired).");
           }}
         />
       ) : null}
-      {photo ? <InlineLink label="Reload photo" onPress={load} /> : null}
-      {delivery.evidence.length > 1 ? (
-        <Text style={reviewStyles.meta}>{delivery.evidence.length} photos were uploaded; the first is shown.</Text>
-      ) : null}
+      <InlineLink label="Reload photo" onPress={load} />
     </View>
   );
 }
@@ -218,6 +232,8 @@ type MaterialsState =
   | { status: "ready"; materials: VerifiableMaterial[] };
 
 function ReviewForm({ delivery, onDone }: { delivery: DeliveryDetail; onDone: () => void }) {
+  const ui = useUiStyles();
+  const styles = useThemedStyles(makeStyles);
   const [materials, setMaterials] = useState<MaterialsState>({ status: "loading" });
   const [materialsVersion, setMaterialsVersion] = useState(0);
   const [lines, setLines] = useState<BreakdownLine[]>(() => [newLine()]);
@@ -263,14 +279,13 @@ function ReviewForm({ delivery, onDone }: { delivery: DeliveryDetail; onDone: ()
         setServerError({ kind, message: failure });
         return;
       }
-      Alert.alert(
-        kind === "approve" ? "Delivery approved" : "Delivery rejected",
-        kind === "approve"
-          ? "The verified breakdown was saved. The delivery is eligible for payment."
-          : "The rejection and its reason were saved.",
-        [{ text: "OK", onPress: onDone }],
-        { cancelable: false },
-      );
+      void showNotice({
+        title: kind === "approve" ? "Delivery approved" : "Delivery rejected",
+        message:
+          kind === "approve"
+            ? "The verified breakdown was saved. The delivery is eligible for payment."
+            : "The rejection and its reason were saved.",
+      }).then(onDone);
     } finally {
       submitting.current = false;
       setBusy(null);
@@ -287,10 +302,13 @@ function ReviewForm({ delivery, onDone }: { delivery: DeliveryDetail; onDone: ()
     setServerError(null);
     const items = check.items;
     if (!items) return;
-    Alert.alert("Approve this delivery?", approveConfirmation(check.totalText), [
-      { text: "Cancel", style: "cancel" },
-      { text: "Approve", onPress: () => void send({ approved: true, items }, "approve") },
-    ]);
+    void confirmAction({
+      title: "Approve this delivery?",
+      message: approveConfirmation(check.totalText),
+      confirmLabel: "Approve",
+    }).then((ok) => {
+      if (ok) void send({ approved: true, items }, "approve");
+    });
   };
 
   const reject = () => {
@@ -298,15 +316,19 @@ function ReviewForm({ delivery, onDone }: { delivery: DeliveryDetail; onDone: ()
     const { reason, error } = checkRejectionReason(reasonText);
     setReasonError(error);
     if (!reason) return;
-    Alert.alert("Reject this delivery?", rejectConfirmation(reason), [
-      { text: "Cancel", style: "cancel" },
-      { text: "Reject", style: "destructive", onPress: () => void send({ approved: false, reason }, "reject") },
-    ]);
+    void confirmAction({
+      title: "Reject this delivery?",
+      message: rejectConfirmation(reason),
+      confirmLabel: "Reject",
+      destructive: true,
+    }).then((ok) => {
+      if (ok) void send({ approved: false, reason }, "reject");
+    });
   };
 
   return (
     <>
-      <View style={reviewStyles.section}>
+      <View style={ui.section}>
         <SectionHeading note="Sort and weigh the delivery, then record each material and its verified weight.">
           Verified breakdown
         </SectionHeading>
@@ -325,7 +347,7 @@ function ReviewForm({ delivery, onDone }: { delivery: DeliveryDetail; onDone: ()
               return (
                 <Card key={line.key}>
                   <View style={styles.lineHeader}>
-                    <Text style={reviewStyles.title}>Line {index + 1}</Text>
+                    <Text style={ui.cardTitle}>Line {index + 1}</Text>
                     {lines.length > 1 ? (
                       <InlineLink
                         label="Remove"
@@ -348,7 +370,7 @@ function ReviewForm({ delivery, onDone }: { delivery: DeliveryDetail; onDone: ()
                           style={[styles.chip, selected ? styles.chipSelected : null, usedElsewhere ? styles.chipDisabled : null]}
                         >
                           <Text style={[styles.chipText, selected ? styles.chipTextSelected : null]}>
-                            {material.displayName}
+                            {selected ? `✓ ${material.displayName}` : material.displayName}
                           </Text>
                         </Pressable>
                       );
@@ -378,7 +400,7 @@ function ReviewForm({ delivery, onDone }: { delivery: DeliveryDetail; onDone: ()
             />
             <Card>
               <Row label="Verified total" value={`${check.totalText} kg`} />
-              <Text style={reviewStyles.meta}>
+              <Text style={ui.meta}>
                 Sum of {check.countedLines} of {lines.length} line{lines.length === 1 ? "" : "s"} with a valid weight.
                 Reported by collector: {formatKg(delivery.reportedWeightKg)}.
               </Text>
@@ -429,22 +451,31 @@ function ReviewForm({ delivery, onDone }: { delivery: DeliveryDetail; onDone: ()
   );
 }
 
-const styles = StyleSheet.create({
-  photo: {
-    aspectRatio: 3 / 4,
-    backgroundColor: "#e8ebe4",
-    borderRadius: 12,
-    width: "100%",
-  },
-  lineHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  label: uiStyles.fieldLabel,
-  chips: uiStyles.chipRow,
-  chip: uiStyles.chip,
-  chipSelected: uiStyles.chipSelected,
-  chipDisabled: { opacity: 0.4 },
-  chipText: uiStyles.chipText,
-  chipTextSelected: uiStyles.chipTextSelected,
-  // Rejecting is its own card, set apart from the approve section above.
-  rejectCard: { ...uiStyles.card, borderColor: uiColors.danger, gap: 12, marginTop: 8 },
-  error: { color: uiColors.danger, fontSize: 14 },
-});
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    photo: {
+      aspectRatio: 3 / 4,
+      backgroundColor: c.track,
+      borderRadius: 12,
+      width: "100%",
+    },
+    photoSmall: {
+      aspectRatio: 4 / 3,
+      backgroundColor: c.track,
+      borderRadius: 12,
+      width: "100%",
+    },
+    photoBlock: { gap: 6 },
+    photoLabel: { color: c.text, fontSize: 15, fontWeight: "700" },
+    lineHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+    label: uiStylesOf(c).fieldLabel,
+    chips: uiStylesOf(c).chipRow,
+    chip: uiStylesOf(c).chip,
+    chipSelected: uiStylesOf(c).chipSelected,
+    chipDisabled: { opacity: 0.4 },
+    chipText: uiStylesOf(c).chipText,
+    chipTextSelected: uiStylesOf(c).chipTextSelected,
+    // Rejecting is its own card, set apart from the approve section above.
+    rejectCard: { ...uiStylesOf(c).card, borderColor: c.danger, gap: 12, marginTop: 8 },
+    error: { color: c.danger, fontSize: 14 },
+  });

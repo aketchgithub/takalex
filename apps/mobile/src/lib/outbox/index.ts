@@ -24,7 +24,7 @@ import {
 import { planPhotoCleanup } from "@/lib/outbox/presentation";
 import { supabaseOutboxRemote, supabaseSessionPort } from "@/lib/outbox/remote";
 import { singleFlight, syncOutbox } from "@/lib/outbox/syncEngine";
-import type { OutboxRow, SyncSummary } from "@/lib/outbox/types";
+import type { ExtraPhotoKind, OutboxRow, SyncSummary } from "@/lib/outbox/types";
 import {
   normalizeLocation,
   normalizeReportedWeight,
@@ -32,7 +32,7 @@ import {
 } from "@/lib/outbox/validation";
 import { useAuthStore } from "@/stores/authStore";
 
-export type { OutboxRow, SyncSummary } from "@/lib/outbox/types";
+export type { ExtraPhotoKind, OutboxRow, SyncSummary } from "@/lib/outbox/types";
 export type { DeviceLocation } from "@/lib/outbox/validation";
 
 // The signed-in, active collector's id, or null.
@@ -113,8 +113,10 @@ export type NewSubmission = {
   reportedWeight: string;
   capturedAt: Date;
   location: DeviceLocation | null;
-  // The camera's temporary file.
+  // The camera's temporary file of the whole load (required).
   photoUri: string;
+  // Optional: the scale reading and a close-up, at most one of each.
+  extraPhotos?: { kind: ExtraPhotoKind; uri: string }[];
 };
 
 export type SavedSubmission = {
@@ -124,7 +126,7 @@ export type SavedSubmission = {
   sync: Promise<SyncSummary>;
 };
 
-// Saves a delivery to the outbox (photo processed and moved into the
+// Saves a delivery to the outbox (photos processed and moved into the
 // document directory first), then starts a sync. When this resolves the
 // delivery is safely on the phone; await `sync` for the upload result.
 export async function saveSubmission(input: NewSubmission): Promise<SavedSubmission> {
@@ -137,14 +139,41 @@ export async function saveSubmission(input: NewSubmission): Promise<SavedSubmiss
   }
   if (Number.isNaN(input.capturedAt.getTime())) throw new Error("Invalid capture time.");
 
+  const extraInputs = input.extraPhotos ?? [];
+  const kinds = extraInputs.map((extra) => extra.kind);
+  if (new Set(kinds).size !== kinds.length) throw new Error("Only one photo of each kind can be added.");
+
   const clientRecordId = randomUUID().toLowerCase();
   const photoUuid = randomUUID().toLowerCase();
 
   const processed = await processPhoto(input.photoUri);
+  const processedExtras: { kind: ExtraPhotoKind; originalUri: string; uri: string; photoUuid: string }[] = [];
+  for (const extra of extraInputs) {
+    processedExtras.push({
+      kind: extra.kind,
+      originalUri: extra.uri,
+      uri: (await processPhoto(extra.uri)).uri,
+      photoUuid: randomUUID().toLowerCase(),
+    });
+  }
 
   const at = now();
   const row = await withPhotoLock(async () => {
-    const photoPath = await storeOutboxPhoto(processed.uri, photoUuid);
+    const stored: string[] = [];
+    let photoPath = "";
+    const extraPhotos: { kind: ExtraPhotoKind; photoUuid: string; photoPath: string }[] = [];
+    try {
+      photoPath = await storeOutboxPhoto(processed.uri, photoUuid);
+      stored.push(photoPath);
+      for (const extra of processedExtras) {
+        const path = await storeOutboxPhoto(extra.uri, extra.photoUuid);
+        stored.push(path);
+        extraPhotos.push({ kind: extra.kind, photoUuid: extra.photoUuid, photoPath: path });
+      }
+    } catch (error: unknown) {
+      for (const path of stored) await outboxPhotoFiles.remove(path).catch(() => undefined);
+      throw error;
+    }
     const newRow = {
       clientRecordId,
       userId,
@@ -155,20 +184,24 @@ export async function saveSubmission(input: NewSubmission): Promise<SavedSubmiss
       ...normalizeLocation(input.location),
       photoUuid,
       photoPath,
+      extraPhotos,
     };
     try {
       await insertOutboxRow(newRow, at);
     } catch (error: unknown) {
-      // Without a row the photo would be orphaned.
-      await outboxPhotoFiles.remove(photoPath).catch(() => undefined);
+      // Without a row the photos would be orphaned.
+      for (const path of stored) await outboxPhotoFiles.remove(path).catch(() => undefined);
       throw error;
     }
     return newRow;
   });
 
-  // The processed copy now lives in the outbox; the camera's original in
-  // the cache is no longer needed.
+  // The processed copies now live in the outbox; the camera's originals in
+  // the cache are no longer needed.
   if (input.photoUri !== processed.uri) deleteTemporaryPhoto(input.photoUri);
+  for (const extra of processedExtras) {
+    if (extra.originalUri !== extra.uri) deleteTemporaryPhoto(extra.originalUri);
+  }
 
   notifyOutboxChanged();
   const sync = syncNow();
@@ -176,6 +209,7 @@ export async function saveSubmission(input: NewSubmission): Promise<SavedSubmiss
   return {
     row: {
       ...row,
+      extraPhotos: row.extraPhotos.map((extra) => ({ ...extra, state: "waiting" as const })),
       syncState: "pending",
       syncStep: "record",
       collectionId: null,
@@ -221,15 +255,15 @@ export async function retryDelivery(clientRecordId: string): Promise<SyncSummary
   return syncNow();
 }
 
-// Deletes a failed delivery and its photo from this phone. Only failed rows
+// Deletes a failed delivery and its photos from this phone. Only failed rows
 // of the signed-in collector can be discarded.
 export async function discardDelivery(clientRecordId: string): Promise<void> {
   const userId = currentCollectorId();
   if (!userId) throw new Error("Sign in as an active collector to discard a delivery.");
   const deleted = await deleteFailedRow(userId, clientRecordId);
-  if (deleted?.photoPath) {
+  for (const path of deleted?.photoPaths ?? []) {
     // If this fails the file is an orphan, removed at the next start.
-    await outboxPhotoFiles.remove(deleted.photoPath).catch(() => undefined);
+    await outboxPhotoFiles.remove(path).catch(() => undefined);
   }
   notifyOutboxChanged();
 }
@@ -256,7 +290,7 @@ export async function cleanupOutboxPhotos(): Promise<{ removed: number }> {
         if (ref.syncState !== "synced" || !plan.syncedLeftovers.includes(ref.photoPath)) continue;
         try {
           await outboxPhotoFiles.remove(ref.photoPath);
-          await sqliteOutboxStore.clearPhotoPath(ref.clientRecordId, at);
+          await sqliteOutboxStore.clearPhotoPaths(ref.clientRecordId, at);
           removed += 1;
         } catch {
           // Try again next start.

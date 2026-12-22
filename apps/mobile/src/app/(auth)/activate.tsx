@@ -2,20 +2,11 @@ import { useState } from "react";
 import { router } from "expo-router";
 import { z } from "zod";
 
-import {
-  Field,
-  InlineLink,
-  Message,
-  PrimaryButton,
-  Screen,
-} from "@/components/Ui";
+import { AuthScreen } from "@/components/AuthScreen";
+import { Field, Message, PrimaryButton } from "@/components/Ui";
+import { SMS_PASSWORD_RESET } from "@/lib/features";
+import { PASSWORDS_DO_NOT_MATCH, passwordRuleError } from "@/lib/passwordRules";
 import { useAuthStore } from "@/stores/authStore";
-
-// Mirror accept-invitation's input rules so most mistakes are caught before
-// the request (the function enforces them again).
-const MIN_PASSWORD_LENGTH = 8;
-const MAX_PASSWORD_BYTES = 72;
-const PASSWORD_RULE = `Password must be at least ${MIN_PASSWORD_LENGTH} characters (and at most ${MAX_PASSWORD_BYTES} bytes).`;
 
 const emailSchema = z.string().trim().max(254).email("Enter a valid email address.");
 
@@ -45,14 +36,13 @@ export default function ActivateAccountScreen() {
     if (normaliseCode(code).length === 0) {
       errors.code = "Enter the invitation code from your administrator.";
     }
-    if (
-      password.length < MIN_PASSWORD_LENGTH ||
-      new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES
-    ) {
-      errors.password = PASSWORD_RULE;
+    // Same rules as accept-invitation (the function enforces them again).
+    const passwordError = passwordRuleError(password);
+    if (passwordError) {
+      errors.password = passwordError;
     }
     if (confirmation !== password) {
-      errors.confirmation = "The passwords do not match.";
+      errors.confirmation = PASSWORDS_DO_NOT_MATCH;
     }
     setFieldErrors(errors);
     setError(null);
@@ -75,8 +65,11 @@ export default function ActivateAccountScreen() {
   };
 
   return (
-    <Screen
-      topLink={{ label: "‹ Back to home", onPress: () => router.dismissTo("/") }}
+    <AuthScreen
+      footer={{
+        label: signInInstead ? "Go to sign in" : "Back to sign in",
+        onPress: () => router.replace("/(auth)/login"),
+      }}
       title="Activate your account"
       subtitle="Enter the email address your administrator invited, the invitation code they gave you, and choose a password."
     >
@@ -105,7 +98,7 @@ export default function ActivateAccountScreen() {
         label="New password"
         onChangeText={setPassword}
         placeholder="At least 8 characters"
-        secureTextEntry
+        revealable
         value={password}
         error={fieldErrors.password}
       />
@@ -114,22 +107,24 @@ export default function ActivateAccountScreen() {
         label="Confirm password"
         onChangeText={setConfirmation}
         placeholder="Re-enter your password"
-        secureTextEntry
+        revealable
         value={confirmation}
         error={fieldErrors.confirmation}
       />
 
+      <Message>
+        {SMS_PASSWORD_RESET
+          ? "After you sign in, add your phone number in your account so you can reset your password by SMS if you ever forget it."
+          : "Use an email address you can open on this phone. You will need it if you ever forget your password."}
+      </Message>
       {error ? <Message tone="error">{error}</Message> : null}
 
       <PrimaryButton
         label="Activate account"
         loading={isActivating}
+        loadingLabel="Activating…"
         onPress={() => void submit()}
       />
-      <InlineLink
-        label={signInInstead ? "Go to sign in" : "Back to sign in"}
-        onPress={() => router.replace("/(auth)/login")}
-      />
-    </Screen>
+    </AuthScreen>
   );
 }

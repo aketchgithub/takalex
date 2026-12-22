@@ -47,11 +47,11 @@ function ApproveContent({ id }: { id: string }) {
     };
   }, [id]);
 
-  // Pop back to Access requests (which reloads on focus). replace() here would
+  // Pop back to People → Requests (which reloads on focus). replace() here would
   // put a second copy of the tabs on the Stack.
   const back = () => {
     if (router.canGoBack()) router.back();
-    else router.replace("/(admin)/(tabs)/access-requests");
+    else router.replace("/(admin)/(tabs)/people/requests" as any);
   };
 
   if (issued) {
