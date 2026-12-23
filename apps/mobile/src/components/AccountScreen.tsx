@@ -1,7 +1,8 @@
 // The Account tab, the same for every role: who you are (name, role, the
 // collector's group, email, assigned sites), Security (change password; the
 // phone for password reset while SMS reset is switched on), Display (text
-// size and light/dark appearance, kept on this phone), About (app version) and Sign out. Sites are read
+// size and light/dark appearance, kept on this phone), About (app version,
+// privacy policy, deleting your account) and Sign out. Sites are read
 // from the database under RLS (lib/account.ts).
 
 import Constants from "expo-constants";
@@ -139,6 +140,15 @@ export function AccountScreen() {
           <Text style={[styles.value, { fontSize: fs(type.body) }]}>App version</Text>
           <Text style={[ui.meta, { fontSize: fs(type.meta) }]}>{appVersionLabel(Constants.expoConfig?.version)}</Text>
         </View>
+        <View style={styles.rowDivider} />
+        <LinkRow icon="shield" label="Privacy policy" onPress={() => router.push("/privacy" as any)} />
+        <View style={styles.rowDivider} />
+        <LinkRow
+          icon="user-x"
+          label="Delete my account"
+          detail="How to ask Chemolex to delete your account and personal information."
+          onPress={() => router.push("/delete-account" as any)}
+        />
       </Section>
 
       <SecondaryButton label="Sign out" tone="danger" loading={isSigningOut} onPress={() => void signOut()} />
@@ -165,7 +175,7 @@ function LinkRow({
   detail,
   onPress,
 }: {
-  icon: "lock" | "smartphone";
+  icon: "lock" | "smartphone" | "shield" | "user-x";
   label: string;
   detail?: string;
   onPress: () => void;
