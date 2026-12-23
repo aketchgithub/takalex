@@ -30,6 +30,7 @@ const user = (over: Partial<AdminUser> = {}): AdminUser => ({
   siteNames: ["Youthprinua"],
   deliveriesRecorded: 2,
   deliveriesReviewed: 0,
+  anonymisedAt: null,
   ...over,
 });
 
@@ -74,6 +75,7 @@ describe("wording", () => {
   it("shows active or inactive", () => {
     assert.deepEqual(statusBadge(user()), { label: "Active", tone: "green" });
     assert.deepEqual(statusBadge(user({ isActive: false })), { label: "Inactive", tone: "grey" });
+    assert.deepEqual(statusBadge(user({ isActive: false, anonymisedAt: "2026-12-23T10:00:00Z" })), { label: "Deleted", tone: "grey" });
   });
   it("warns unless a collector has exactly one site", () => {
     assert.equal(sitesWarning("collector", []), "A collector needs exactly one site.");
@@ -91,11 +93,19 @@ describe("wording", () => {
 
 describe("allowedChanges", () => {
   it("lets an admin change other people's role, access and sites", () => {
-    assert.deepEqual(allowedChanges(user(), "me"), { role: true, access: true, sites: true });
+    assert.deepEqual(allowedChanges(user(), "me"), { role: true, access: true, sites: true, remove: true });
   });
   it("never changes an admin's role or sites, nor your own role or access", () => {
-    assert.deepEqual(allowedChanges(user({ role: "admin" }), "me"), { role: false, access: true, sites: false });
-    assert.deepEqual(allowedChanges(user({ id: "me", role: "admin" }), "me"), { role: false, access: false, sites: false });
+    assert.deepEqual(allowedChanges(user({ role: "admin" }), "me"), { role: false, access: true, sites: false, remove: false });
+    assert.deepEqual(allowedChanges(user({ id: "me", role: "admin" }), "me"), { role: false, access: false, sites: false, remove: false });
+  });
+  it("changes nothing on a deleted account", () => {
+    assert.deepEqual(allowedChanges(user({ anonymisedAt: "2026-12-23T10:00:00Z", isActive: false }), "me"), {
+      role: false,
+      access: false,
+      sites: false,
+      remove: false,
+    });
   });
 });
 
@@ -142,3 +152,4 @@ describe("userWriteErrorMessage", () => {
     );
   });
 });
+

@@ -3,6 +3,7 @@
 // offline except the "Collection groups" section, which is hidden until the
 // public list of groups has loaded.
 
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Image,
@@ -209,6 +210,11 @@ export function Landing({
         </View>
 
         <Text style={[styles.footer, side]}>A Chemolex initiative · Green. Clean. Planet.</Text>
+        <View style={[styles.legalLinks, side]}>
+          {/* Account deletion is reached from the privacy policy and from
+              Account in the app, not from the front page. */}
+          <InlineLink label="Privacy policy" onPress={() => router.push("/privacy" as any)} />
+        </View>
       </ScrollView>
 
       {pastHero ? <View style={[styles.statusBarStrip, { height: insets.top }]} /> : null}
@@ -336,6 +342,7 @@ const makeStyles = (c: Palette) =>
       fontSize: 16,
       fontWeight: "700",
     },
+    legalLinks: { flexDirection: "row", flexWrap: "wrap", gap: 20, justifyContent: "center", paddingBottom: 24 },
     footer: {
       color: c.muted,
       fontSize: 14,

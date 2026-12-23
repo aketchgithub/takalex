@@ -96,6 +96,8 @@ WITH expected(sig, kind, definer, anon, authn, service) AS (VALUES
   ('public.handle_new_auth_user()','trigger',true,false,false,false),
   ('public.sync_auth_user_profile()','trigger',true,false,false,false),
   ('public.set_access_request_reviewer()','trigger',false,false,false,false),
+  ('public.protect_anonymised_profile()','trigger',false,false,false,false),
+  ('public.protect_anonymised_user_site()','trigger',false,false,false,false),
   ('public.is_active_admin()','rls_helper',true,false,true,false),
   ('public.is_active_site_member(uuid)','rls_helper',true,false,true,false),
   ('public.can_review_site(uuid)','rls_helper',true,false,true,false),
@@ -132,6 +134,9 @@ WITH expected(sig, kind, definer, anon, authn, service) AS (VALUES
   ('public.admin_set_user_role(uuid,public.user_role)','rpc',true,false,true,false),
   ('public.admin_set_user_active(uuid,boolean)','rpc',true,false,true,false),
   ('public.admin_set_user_sites(uuid,uuid[])','rpc',true,false,true,false),
+  ('public.admin_anonymise_user(uuid)','rpc',true,false,true,false),
+  ('public.admin_anonymised_photo_paths(uuid)','rpc',true,false,true,false),
+  ('public.admin_forget_removed_photos(uuid)','rpc',true,false,true,false),
   ('public.assert_active_admin_for_users()','owner_only',true,false,false,false),
   ('public.register_invitation(uuid,text,text,public.user_role,uuid[],uuid,text)','rpc',true,false,false,true),
   ('public.verify_invitation_code(text,text)','rpc',true,false,false,true),
@@ -187,10 +192,11 @@ SELECT 'bucket collection-evidence' AS item,
              FROM storage.buckets WHERE id = 'collection-evidence') THEN 'ok'
        ELSE 'DIFF expected: public=f size=2097152 mime={image/jpeg}' END AS vs_expected;
 
-\echo === storage: policies on storage.objects (exactly these; no UPDATE/DELETE/ALL)
+\echo === storage: policies on storage.objects (exactly these; DELETE only for anonymised accounts' photos, 020)
 WITH expected(policyname, cmd, roles) AS (VALUES
   ('collection_evidence_objects_insert', 'INSERT', 'authenticated'),
-  ('collection_evidence_objects_select', 'SELECT', 'authenticated')),
+  ('collection_evidence_objects_select', 'SELECT', 'authenticated'),
+  ('collection_evidence_objects_delete_anonymised', 'DELETE', 'authenticated')),
 actual AS (SELECT policyname::text, cmd, array_to_string(roles, ',') AS roles
            FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects')
 SELECT COALESCE(a.policyname, e.policyname) policyname, a.cmd, a.roles,

@@ -20,7 +20,7 @@ import {
   statusBadge,
   type AdminUser,
 } from "@/lib/admin/userModel";
-import { getUser, setUserActive, setUserRole, setUserSites } from "@/lib/admin/users";
+import { anonymiseUser, getUser, removeUserPhotos, setUserActive, setUserRole, setUserSites } from "@/lib/admin/users";
 import { confirmAction } from "@/lib/dialogs";
 import { formatDateTime } from "@/lib/outbox/presentation";
 import { useAuthStore } from "@/stores/authStore";
@@ -36,7 +36,8 @@ type Load =
 type AssignableRole = Exclude<UserRole, "admin">;
 
 // A person's page, opened from People → Users: their details, and (within
-// the rules of migrations 014 and 015) their role, sites and access.
+// the rules of migrations 014 and 015) their role, sites and access, and
+// deleting their account (020: anonymised, deliveries kept).
 export default function UserScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const myId = useAuthStore((state) => state.profile?.id ?? null);
@@ -118,11 +119,11 @@ function UserDetail({
   const ui = useUiStyles();
   const can = allowedChanges(user, myId);
   const name = displayName(user);
-  const [busy, setBusy] = useState<"role" | "access" | "sites" | null>(null);
+  const [busy, setBusy] = useState<"role" | "access" | "sites" | "remove" | "photos" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>(user.siteIds);
 
-  const run = (kind: "role" | "access" | "sites", action: () => Promise<string | null>, done: string) => {
+  const run = (kind: "role" | "access" | "sites" | "remove" | "photos", action: () => Promise<string | null>, done: string) => {
     setBusy(kind);
     setError(null);
     onStart();
@@ -178,6 +179,29 @@ function UserDetail({
 
   const saveSites = () => run("sites", () => setUserSites(user.id, selected), "Sites saved.");
 
+  // Anonymise, then remove the photo files (020). If the files fail, the
+  // account is still deleted and "Remove photos" below tries again.
+  const deleteAccount = () => {
+    void confirmAction({
+      title: `Delete ${name}'s account?`,
+      message:
+        `This cannot be undone. ${name} will no longer be able to sign in. Their name, phone number, email, sites, ` +
+        "invitations, access requests, delivery photos and delivery locations are removed. Their deliveries are " +
+        'kept for Chemolex\'s records and shown as "Deleted user".',
+      confirmLabel: "Delete account",
+      destructive: true,
+    }).then((ok) => {
+      if (!ok) return;
+      run(
+        "remove",
+        async () => (await anonymiseUser(user.id)) ?? removeUserPhotos(user.id),
+        `${name}'s account was deleted. Their deliveries are kept as "Deleted user".`,
+      );
+    });
+  };
+
+  const retryPhotos = () => run("photos", () => removeUserPhotos(user.id), "Photos removed.");
+
   const warning = sitesWarning(user.role, selected);
   const unchanged = sameSites(selected, user.siteIds);
 
@@ -187,6 +211,7 @@ function UserDetail({
         <CardHeader title={name} detail={user.email ? [user.email] : undefined} badge={statusBadge(user)} />
         <Row label="Role" value={roleLabels[user.role]} />
         {user.phone ? <Row label="Phone" value={user.phone} /> : null}
+        {user.anonymisedAt ? <Row label="Deleted" value={formatDateTime(user.anonymisedAt)} /> : null}
         <Row label="Joined" value={formatDateTime(user.createdAt)} />
         <Row label="Last signed in" value={user.lastSignInAt ? formatDateTime(user.lastSignInAt) : "Not yet"} />
         <Row label="Deliveries recorded" value={String(user.deliveriesRecorded)} />
@@ -200,7 +225,9 @@ function UserDetail({
         <Text accessibilityRole="header" style={ui.sectionHeading}>
           Role
         </Text>
-        {can.role ? (
+        {user.anonymisedAt ? (
+          <Text style={ui.meta}>This account was deleted and cannot be changed.</Text>
+        ) : can.role ? (
           <Segmented<AssignableRole>
             name="Role"
             options={ASSIGNABLE_ROLES}
@@ -220,7 +247,9 @@ function UserDetail({
         <Text accessibilityRole="header" style={ui.sectionHeading}>
           Sites
         </Text>
-        {user.role === "admin" ? (
+        {user.anonymisedAt ? (
+          <Text style={ui.meta}>This account was deleted and cannot be changed.</Text>
+        ) : user.role === "admin" ? (
           <Text style={ui.meta}>Administrators see every site.</Text>
         ) : (
           <>
@@ -259,7 +288,9 @@ function UserDetail({
         <Text accessibilityRole="header" style={ui.sectionHeading}>
           Access
         </Text>
-        {can.access ? (
+        {user.anonymisedAt ? (
+          <Text style={ui.meta}>This account was deleted. It cannot be used or reactivated.</Text>
+        ) : can.access ? (
           <>
             <Text style={ui.meta}>
               {user.isActive
@@ -278,6 +309,43 @@ function UserDetail({
           <Text style={ui.meta}>You cannot deactivate your own account.</Text>
         )}
       </Card>
+
+      {can.remove ? (
+        <Card>
+          <Text accessibilityRole="header" style={ui.sectionHeading}>
+            Delete account
+          </Text>
+          <Text style={ui.meta}>
+            For a request to delete this person&apos;s account (see the Delete your account page). Removes their sign-in
+            and personal details for good; their deliveries are kept without their name. Cannot be undone.
+          </Text>
+          <SecondaryButton
+            label="Delete account"
+            tone="danger"
+            loading={busy === "remove"}
+            disabled={busy !== null}
+            onPress={deleteAccount}
+          />
+        </Card>
+      ) : null}
+
+      {user.anonymisedAt ? (
+        <Card>
+          <Text accessibilityRole="header" style={ui.sectionHeading}>
+            Photos
+          </Text>
+          <Text style={ui.meta}>
+            The photos of this person&apos;s deliveries are removed when the account is deleted. If that did not finish,
+            remove them here. It is safe to repeat.
+          </Text>
+          <SecondaryButton
+            label="Remove photos"
+            loading={busy === "photos"}
+            disabled={busy !== null}
+            onPress={retryPhotos}
+          />
+        </Card>
+      ) : null}
     </Screen>
   );
 }

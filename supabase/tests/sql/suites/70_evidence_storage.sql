@@ -179,7 +179,8 @@ BEGIN
   PERFORM t.pass('read: owner, active site managers and admin only; other collector, inactive manager, recycler and anon see nothing; odd names never visible');
 END $$;
 
--- 4: no update, no delete for anyone
+-- 4: no update, no delete for anyone (020 lets an active admin delete the
+-- photos of an anonymised account only: suite 104)
 DO $$
 DECLARE u TEXT; n BIGINT; v_before JSONB;
 BEGIN
@@ -213,12 +214,15 @@ BEGIN
 
   SELECT string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ','), ' ' ORDER BY policyname)
   INTO v_pols FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects';
-  ASSERT v_pols = 'collection_evidence_objects_insert:INSERT:authenticated collection_evidence_objects_select:SELECT:authenticated',
+  ASSERT v_pols = 'collection_evidence_objects_delete_anonymised:DELETE:authenticated collection_evidence_objects_insert:INSERT:authenticated collection_evidence_objects_select:SELECT:authenticated',
     'storage.objects policies: ' || COALESCE(v_pols, '<none>');
+  -- The only DELETE policy is 020's (an anonymised account's photos); no UPDATE or ALL.
   ASSERT NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage'
-                     AND cmd IN ('UPDATE', 'DELETE', 'ALL')), 'update/delete policy on storage';
+                     AND (cmd IN ('UPDATE', 'ALL')
+                          OR (cmd = 'DELETE' AND policyname <> 'collection_evidence_objects_delete_anonymised'))),
+    'update/delete policy on storage';
   SELECT string_agg(policyname || ':' || cmd, ' ' ORDER BY policyname) INTO v_pols
   FROM pg_policies WHERE schemaname = 'public' AND tablename = 'collection_evidence';
   ASSERT v_pols = 'collectors_add_evidence:INSERT evidence_read_permitted:SELECT', 'evidence policies: ' || v_pols;
-  PERFORM t.pass('is_evidence_object_path matches only the exact shape (NULL-safe); storage.objects has exactly the INSERT and SELECT policies; collection_evidence has one INSERT and one SELECT policy');
+  PERFORM t.pass('is_evidence_object_path matches only the exact shape (NULL-safe); storage.objects has exactly the INSERT, SELECT and anonymised-photo DELETE policies; collection_evidence has one INSERT and one SELECT policy');
 END $$;
