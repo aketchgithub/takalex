@@ -22,7 +22,20 @@ CREATE TABLE auth.users (
   raw_user_meta_data JSONB DEFAULT '{}'::jsonb,
   deleted_at TIMESTAMPTZ,
   banned_until TIMESTAMPTZ,
-  last_sign_in_at TIMESTAMPTZ
+  last_sign_in_at TIMESTAMPTZ,
+  encrypted_password TEXT
+);
+
+-- Sign-in identities and sessions (only what migration 020 deletes).
+CREATE TABLE auth.identities (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL DEFAULT 'email',
+  identity_data JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE TABLE auth.sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE
 );
 
 -- Same lookup order as Supabase's auth.uid(): the legacy single-claim

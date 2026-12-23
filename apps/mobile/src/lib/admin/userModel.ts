@@ -18,6 +18,8 @@ export type AdminUser = {
   siteNames: string[];
   deliveriesRecorded: number;
   deliveriesReviewed: number;
+  // When the account was deleted (anonymised, migration 020), or null.
+  anonymisedAt: string | null;
 };
 
 export type UserFilter = "all" | "collector" | "site_manager" | "recycler" | "admin" | "inactive";
@@ -64,15 +66,23 @@ export function sitesLabel(user: AdminUser): string {
 }
 
 export function statusBadge(user: AdminUser): { label: string; tone: "green" | "grey" } {
+  if (user.anonymisedAt) return { label: "Deleted", tone: "grey" };
   return user.isActive ? { label: "Active", tone: "green" } : { label: "Inactive", tone: "grey" };
 }
 
-// What an admin may change on this person's page.
-export function allowedChanges(user: AdminUser, myId: string | null): { role: boolean; access: boolean; sites: boolean } {
+// What an admin may change on this person's page. A deleted (anonymised)
+// account can never change again (migration 020); admins and your own
+// account cannot be deleted here.
+export function allowedChanges(
+  user: AdminUser,
+  myId: string | null,
+): { role: boolean; access: boolean; sites: boolean; remove: boolean } {
+  if (user.anonymisedAt) return { role: false, access: false, sites: false, remove: false };
   const self = myId !== null && user.id === myId;
   const admin = user.role === "admin";
-  return { role: !self && !admin, access: !self, sites: !admin };
+  return { role: !self && !admin, access: !self, sites: !admin, remove: !self && !admin };
 }
+
 
 export function sameSites(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
